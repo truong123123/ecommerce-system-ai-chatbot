@@ -39,7 +39,21 @@ export const FlashSaleCountdown: React.FC<FlashSaleCountdownProps> = React.memo(
       }
 
       const calculateAndSet = () => {
-        const nowServerMs = Date.now() + serverOffset;
+        let nowServerMs = Date.now() + serverOffset;
+        if (typeof window !== 'undefined') {
+          const win = window as any;
+          if (win.__FLASH_SALE_MOCK_TIME__) {
+            const parsed = new Date(win.__FLASH_SALE_MOCK_TIME__).getTime();
+            if (!isNaN(parsed)) nowServerMs = parsed;
+          } else {
+            const params = new URLSearchParams(window.location.search);
+            const mock = params.get('mockTime');
+            if (mock) {
+              const parsed = new Date(mock).getTime();
+              if (!isNaN(parsed)) nowServerMs = parsed;
+            }
+          }
+        }
         const diffMs = targetMs - nowServerMs;
 
         if (diffMs <= 0) {

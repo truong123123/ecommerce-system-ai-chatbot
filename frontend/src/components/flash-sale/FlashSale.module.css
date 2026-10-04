@@ -1,0 +1,579 @@
+.flashSaleSection {
+  max-width: 1240px;
+  margin: 32px auto;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
+/* Khung lớn bo góc màu đỏ rực rỡ phong cách CellphoneS với viền vàng nhạt và chiều sâu */
+.container {
+  position: relative;
+  background: linear-gradient(180deg, #D70018 0%, #B90014 100%);
+  border: 2.5px solid #FFD666;
+  border-radius: 20px;
+  padding: 18px 20px 16px 20px;
+  box-shadow: 0 12px 32px rgba(185, 0, 20, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  overflow: visible;
+}
+
+/* 2 Icon % 3D màu cam ở hai góc trên */
+.voucherTagLeft {
+  position: absolute;
+  top: -10px;
+  left: -8px;
+  width: 38px;
+  height: 26px;
+  background: linear-gradient(135deg, #ff7a18, #ff3d00);
+  border: 1.5px solid #ffea79;
+  border-radius: 4px;
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(-25deg);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.voucherTagRight {
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  width: 38px;
+  height: 26px;
+  background: linear-gradient(135deg, #ff7a18, #ff3d00);
+  border: 1.5px solid #ffea79;
+  border-radius: 4px;
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(25deg);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* 1. Hàng Date Tabs căn giữa */
+.topDateTabs {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.dateTab {
+  padding: 7px 24px;
+  border-radius: 9999px;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  outline: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Tab Ngày đang chọn: Nền đỏ đậm viền trắng 2.5px */
+.dateTabActive {
+  background: #B90014;
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+}
+
+/* Tab Ngày chưa chọn: Nền trắng chữ đỏ */
+.dateTabInactive {
+  background: #ffffff;
+  color: #D70018;
+  border: 2.5px solid #ffffff;
+}
+
+.dateTabInactive:hover {
+  background: #FFF1F0;
+  transform: translateY(-1px);
+}
+
+/* Tab Ngày đã kết thúc toàn bộ slot: vẫn xem được sản phẩm nhưng mờ hơn */
+.dateTabEnded {
+  background: rgba(255, 255, 255, 0.85);
+  color: #8c8c8c;
+  border: 2px dashed rgba(255, 255, 255, 0.9);
+  opacity: 0.8;
+}
+
+.dateTabEnded:hover {
+  background: #ffffff;
+  opacity: 1;
+}
+
+/* 2. Sub-Header: Khung giờ bên trái + Countdown Timer bên phải */
+.subHeaderRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 0 4px;
+}
+
+/* Danh sách time slots bên trái */
+.timeSlotTabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.timeSlotTabs::-webkit-scrollbar {
+  display: none;
+}
+
+.slotTab {
+  padding: 6px 18px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  outline: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Slot đang chọn: Nền đỏ viền trắng 2.5px */
+.slotTabActive {
+  background: #B90014;
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* Slot chưa chọn: Nền trắng chữ đỏ */
+.slotTabInactive {
+  background: #ffffff;
+  color: #D70018;
+  border: 2.5px solid #ffffff;
+}
+
+.slotTabInactive:hover {
+  background: #FFF1F0;
+}
+
+.slotTabEnded {
+  background: rgba(255, 255, 255, 0.7);
+  color: #8c8c8c;
+  border: 2px dashed rgba(255, 255, 255, 0.8);
+  opacity: 0.75;
+}
+
+.slotTabEnded:hover {
+  background: #ffffff;
+  opacity: 1;
+}
+
+/* Countdown Container bên phải */
+.countdownContainer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.countdownLabel {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.countdownBoxes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Hộp số đếm ngược màu trắng, chữ đen đậm, tabular-nums */
+.countdownDigit {
+  background: #ffffff;
+  color: #000000;
+  font-weight: 900;
+  font-size: 16px;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.countdownSeparator {
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 16px;
+  margin: 0 1px;
+}
+
+.endedLabel {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 900;
+  text-transform: uppercase;
+  background: rgba(0, 0, 0, 0.25);
+  padding: 6px 14px;
+  border-radius: 8px;
+  letter-spacing: 0.5px;
+}
+
+/* 3. Product Carousel (Chuẩn 5 cards cân đối trên Desktop) */
+.productWrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.carouselViewport {
+  width: 100%;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  padding: 4px 0;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x mandatory;
+}
+
+.carouselViewport::-webkit-scrollbar {
+  display: none;
+}
+
+.carouselTrack {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 4 * 10px) / 5);
+  gap: 10px;
+}
+
+/* Mũi tên tròn trắng 2 bên */
+.arrowBtn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #1e293b;
+  font-size: 22px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  z-index: 10;
+  transition: all 0.2s ease;
+  line-height: 1;
+}
+
+.arrowBtn:hover:not(:disabled) {
+  background: #f8fafc;
+  transform: translateY(-50%) scale(1.1);
+}
+
+.arrowBtn:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.arrowLeft {
+  left: -16px;
+}
+
+.arrowRight {
+  right: -16px;
+}
+
+/* Product Card màu trắng gọn gàng, vừa vặn CellphoneS Style */
+.productCard {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 10px 10px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  text-decoration: none;
+  color: inherit;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  height: 100%;
+  scroll-snap-align: start;
+}
+
+.productCard:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.16);
+}
+
+.cardEnded {
+  opacity: 0.7;
+  filter: grayscale(35%);
+}
+
+.cardEnded:hover {
+  transform: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.imageWrapper {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  max-height: 145px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+  background: #ffffff;
+  padding: 4px;
+  box-sizing: border-box;
+}
+
+.productImg {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  transition: transform 0.2s ease;
+}
+
+.productCard:hover .productImg {
+  transform: scale(1.05);
+}
+
+.imageEnded {
+  filter: grayscale(40%);
+}
+
+.productInfo {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  justify-content: flex-end;
+}
+
+.productName {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  height: 48px;
+  margin: 0 0 6px 0;
+  color: #1e293b;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.priceRow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.salePrice {
+  color: #D70018;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.originalPrice {
+  color: #94a3b8;
+  font-size: 11.5px;
+  text-decoration: line-through;
+}
+
+/* Thanh tiến độ với mascot hình ngọn lửa 🔥 */
+.progressContainer {
+  position: relative;
+  height: 18px;
+  background: #FFD6DB;
+  border-radius: 9px;
+  overflow: hidden;
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.progressBar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #FF4D4F, #D70018);
+  border-radius: 9px;
+  transition: width 0.3s ease;
+}
+
+.progressContent {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0 4px;
+}
+
+.mascotIcon {
+  font-size: 10px;
+  margin-right: 3px;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3));
+}
+
+.progressText {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+}
+
+/* Nút mua hàng / Action Button */
+.cardActionBtn {
+  margin-top: 8px;
+  width: 100%;
+  padding: 7px 0;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  letter-spacing: 0.3px;
+}
+
+.btnLive {
+  background: #D70018;
+  color: #ffffff;
+}
+
+.btnLive:hover {
+  background: #B90014;
+}
+
+.btnUpcoming {
+  background: #f1f5f9;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
+.btnSoldOut {
+  background: #94a3b8;
+  color: #ffffff;
+  cursor: not-allowed;
+}
+
+.btnEnded {
+  background: #f1f5f9;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+/* Empty State */
+.emptyStateContainer {
+  padding: 36px 16px;
+  text-align: center;
+  width: 100%;
+}
+
+.emptyStateText {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Footer ghi chú chính sách theo chiến dịch thật */
+.bottomDisclaimer {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: #ffffff;
+  opacity: 0.9;
+  line-height: 1.5;
+  padding: 0 8px;
+}
+
+/* ==========================================================================
+   RESPONSIVE DESIGN (TABLET & MOBILE)
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .carouselTrack {
+    grid-auto-columns: calc((100% - 3 * 10px) / 4); /* 4 cards tablet */
+  }
+}
+
+@media (max-width: 768px) {
+  .container {
+    padding: 14px 12px 12px 12px;
+    border-radius: 16px;
+  }
+
+  .carouselTrack {
+    grid-auto-columns: calc((100% - 10px) / 2.3); /* 2.3 cards mobile */
+    gap: 8px;
+  }
+
+  .arrowBtn {
+    display: none; /* Mobile dùng vuốt ngang touch friendly */
+  }
+
+  .subHeaderRow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .countdownContainer {
+    width: 100%;
+    justify-content: space-between;
+    margin-top: 6px;
+  }
+
+  .dateTab {
+    padding: 6px 16px;
+    font-size: 13px;
+  }
+
+  .slotTab {
+    padding: 5px 14px;
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 480px) {
+  .carouselTrack {
+    grid-auto-columns: calc((100% - 8px) / 2.1);
+  }
+}
