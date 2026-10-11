@@ -14,3 +14,13 @@ spring:
 app:
   review:
     rate-limit: 100
+
+jwt:
+  secret: REDACTED_USE_ENV
+  expiration: 86400000
+
+vnpay:
+  tmnCode: TESTTMNCODE
+  hashSecret: TEST_HASH_SECRET_KEY_FOR_TESTS_ONLY
+  url: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
+
