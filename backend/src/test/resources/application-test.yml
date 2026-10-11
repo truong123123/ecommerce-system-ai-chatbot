@@ -16,11 +16,10 @@ app:
     rate-limit: 100
 
 jwt:
-  secret: REDACTED_USE_ENV
+  secret: c098d5f3a2b1c4e7890123456789abcdef0123456789abcdef0123456789abcdef
   expiration: 86400000
 
 vnpay:
   tmnCode: TESTTMNCODE
   hashSecret: TEST_HASH_SECRET_KEY_FOR_TESTS_ONLY
   url: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-
