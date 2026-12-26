@@ -1,3 +1,4 @@
+import os
 import sys
 import psycopg2
 
@@ -112,7 +113,7 @@ def main():
     conn = psycopg2.connect(
         dbname='store_dev',
         user='postgres',
-        password='REDACTED_USE_ENV',
+        password=os.getenv('DB_PASSWORD', 'postgres'),
         host='localhost',
         port=5432
     )

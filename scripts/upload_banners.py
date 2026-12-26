@@ -4,9 +4,9 @@ import hashlib
 import urllib.request
 import json
 
-cloud_name = 'REDACTED_USE_ENV'
-api_key = 'REDACTED_USE_ENV'
-api_secret = 'REDACTED_USE_ENV'
+cloud_name = os.getenv('CLOUDINARY_CLOUD_NAME', '')
+api_key = os.getenv('CLOUDINARY_API_KEY', '')
+api_secret = os.getenv('CLOUDINARY_API_SECRET', '')
 
 banner_dir = r'd:\DoAnTotNgiep\sanpham\banner'
 files = [f for f in os.listdir(banner_dir) if f.endswith('.webp')]
