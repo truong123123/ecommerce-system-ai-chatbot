@@ -17,7 +17,12 @@ target/
 
 # Environment & Secrets
 .env
-.env.local
+.env.*
+!.env.example
+*.key
+*.pem
+*.db
+*.sqlite*
 *.log
 
 # Ignore Local Word & Excel Report Files (Do not push to Git)

@@ -7,6 +7,8 @@ import json
 cloud_name = os.getenv('CLOUDINARY_CLOUD_NAME', '')
 api_key = os.getenv('CLOUDINARY_API_KEY', '')
 api_secret = os.getenv('CLOUDINARY_API_SECRET', '')
+if not (cloud_name and api_key and api_secret):
+    raise SystemExit('Missing CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET in environment')
 
 banner_dir = r'd:\DoAnTotNgiep\frontend\public\images\banners'
 target_files = ['poster_iphone_duo.jpg', 'poster_redmi_note17.jpg', 'banner_phone_hand.jpg', 'banner_fashion_model.jpg']
