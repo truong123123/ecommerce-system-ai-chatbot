@@ -38,7 +38,6 @@ public class ProductResponseDto {
         private Long variantId;
         private String sku;
         private Object attributes;
-        private BigDecimal costPrice;
         private BigDecimal salePrice;
         private Boolean isActive;
     }

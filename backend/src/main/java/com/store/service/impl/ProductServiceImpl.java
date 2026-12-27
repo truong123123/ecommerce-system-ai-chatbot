@@ -698,7 +698,6 @@ public class ProductServiceImpl implements ProductService {
                             .variantId(v.getVariantId())
                             .sku(v.getSku())
                             .attributes(v.getAttributes())
-                            .costPrice(v.getCostPrice())
                             .salePrice(v.getSalePrice())
                             .isActive(v.getIsActive())
                             .build())

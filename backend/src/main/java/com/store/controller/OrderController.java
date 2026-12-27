@@ -1,12 +1,11 @@
 package com.store.controller;
 
+import com.store.dto.order.OrderDto;
 import com.store.entity.Customer;
 import com.store.entity.Order;
 import com.store.entity.OrderStatus;
-import com.store.entity.Staff;
 import com.store.repository.CustomerRepository;
 import com.store.repository.OrderRepository;
-import com.store.repository.StaffRepository;
 import com.store.service.CheckoutService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,10 +13,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/orders")
@@ -28,7 +30,6 @@ public class OrderController {
     private final OrderRepository orderRepository;
     private final CheckoutService checkoutService;
     private final CustomerRepository customerRepository;
-    private final StaffRepository staffRepository;
 
     private boolean isStaffUser(Authentication auth) {
         if (auth == null || !auth.isAuthenticated()) return false;
@@ -49,6 +50,7 @@ public class OrderController {
     }
 
     @GetMapping
+    @Transactional(readOnly = true)
     public ResponseEntity<?> getAllOrders() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated() || "anonymousUser".equalsIgnoreCase(auth.getName())) {
@@ -58,13 +60,19 @@ public class OrderController {
 
         // Nếu là Staff / Admin -> xem tất cả đơn hàng
         if (isStaffUser(auth)) {
-            return ResponseEntity.ok(orderRepository.findAllByOrderByOrderDateDesc());
+            List<OrderDto> dtos = orderRepository.findAllByOrderByOrderDateDesc().stream()
+                    .map(OrderDto::fromEntity)
+                    .collect(Collectors.toList());
+            return ResponseEntity.ok(dtos);
         }
 
         // Nếu là Customer -> CHỈ xem đơn hàng của chính mình (chống IDOR)
         Optional<Customer> customerOpt = getAuthenticatedCustomer(auth);
         if (customerOpt.isPresent()) {
-            return ResponseEntity.ok(orderRepository.findByCustomerCustomerIdOrderByOrderDateDesc(customerOpt.get().getCustomerId()));
+            List<OrderDto> dtos = orderRepository.findByCustomerCustomerIdOrderByOrderDateDesc(customerOpt.get().getCustomerId()).stream()
+                    .map(OrderDto::fromEntity)
+                    .collect(Collectors.toList());
+            return ResponseEntity.ok(dtos);
         }
 
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
@@ -72,6 +80,7 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
+    @Transactional(readOnly = true)
     public ResponseEntity<?> getOrderById(@PathVariable Long id) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated() || "anonymousUser".equalsIgnoreCase(auth.getName())) {
@@ -89,14 +98,14 @@ public class OrderController {
 
         // Nếu là Staff -> xem được mọi đơn hàng
         if (isStaffUser(auth)) {
-            return ResponseEntity.ok(order);
+            return ResponseEntity.ok(OrderDto.fromEntity(order));
         }
 
         // Nếu là Customer -> CHỐNG IDOR: chỉ cho phép xem nếu đơn hàng thuộc về chính mình
         Optional<Customer> customerOpt = getAuthenticatedCustomer(auth);
         if (customerOpt.isPresent() && order.getCustomer() != null
                 && order.getCustomer().getCustomerId().equals(customerOpt.get().getCustomerId())) {
-            return ResponseEntity.ok(order);
+            return ResponseEntity.ok(OrderDto.fromEntity(order));
         }
 
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
@@ -104,6 +113,7 @@ public class OrderController {
     }
 
     @PutMapping("/{id}/status")
+    @Transactional
     public ResponseEntity<?> updateOrderStatus(
             @PathVariable Long id,
             @RequestBody Map<String, String> body
@@ -155,14 +165,11 @@ public class OrderController {
             }
         }
 
-        order.setStatus(newStatus);
-        orderRepository.save(order);
-
-        // Nếu đơn bị hủy hoặc hoàn trả -> giải phóng giữ chỗ / hoàn lại suất Flash Sale
-        if (newStatus == OrderStatus.cancelled || newStatus == OrderStatus.returned) {
-            checkoutService.handleOrderCancellation(order.getOrderId());
+        try {
+            Order updated = checkoutService.transitionOrderStatus(order.getOrderId(), newStatus);
+            return ResponseEntity.ok(OrderDto.fromEntity(updated));
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
-
-        return ResponseEntity.ok(order);
     }
 }

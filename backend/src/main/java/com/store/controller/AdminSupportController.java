@@ -1,5 +1,6 @@
 package com.store.controller;
 
+import com.store.dto.admin.AdminChatMessageDto;
 import com.store.dto.admin.AdminChatSessionDto;
 import com.store.entity.ChatMessage;
 import com.store.entity.Customer;
@@ -7,6 +8,7 @@ import com.store.repository.ChatMessageRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.OffsetDateTime;
@@ -59,8 +61,11 @@ public class AdminSupportController {
     }
 
     @GetMapping("/chats/{sessionId}")
-    public ResponseEntity<List<ChatMessage>> getChatThread(@PathVariable UUID sessionId) {
-        List<ChatMessage> thread = chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(sessionId);
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<AdminChatMessageDto>> getChatThread(@PathVariable UUID sessionId) {
+        List<AdminChatMessageDto> thread = chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(sessionId).stream()
+                .map(AdminChatMessageDto::fromEntity)
+                .collect(Collectors.toList());
         return ResponseEntity.ok(thread);
     }
 
@@ -88,7 +93,7 @@ public class AdminSupportController {
                 .build();
 
         ChatMessage saved = chatMessageRepository.save(replyMessage);
-        return ResponseEntity.ok(saved);
+        return ResponseEntity.ok(AdminChatMessageDto.fromEntity(saved));
     }
 }
 

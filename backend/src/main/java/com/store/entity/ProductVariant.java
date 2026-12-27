@@ -41,6 +41,7 @@ public class ProductVariant {
     @Builder.Default
     private Map<String, Object> attributes = new HashMap<>();
 
+    @JsonIgnore
     @Column(name = "cost_price", nullable = false, precision = 14, scale = 2)
     private BigDecimal costPrice;
 
