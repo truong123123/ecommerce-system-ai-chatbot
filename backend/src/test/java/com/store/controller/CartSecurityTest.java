@@ -23,7 +23,10 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(CartController.class)
@@ -82,5 +85,14 @@ class CartSecurityTest {
 
         mockMvc.perform(get("/cart"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(username = "customer@store.com", roles = {"CUSTOMER"})
+    @DisplayName("Legacy POST /cart/checkout đã ngừng hỗ trợ và trả 410 Gone")
+    void legacyCartCheckout_returns410Gone() throws Exception {
+        mockMvc.perform(post("/cart/checkout").with(csrf()))
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.redirect").value("/checkout"));
     }
 }
