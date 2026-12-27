@@ -17,9 +17,23 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     List<PaymentTransaction> findAllByOrderByCreatedAtDesc();
 
+    @Query("SELECT pt.order.orderId FROM PaymentTransaction pt WHERE pt.providerTxnRef = :providerTxnRef")
+    Optional<Long> findOrderIdByProviderTxnRef(@Param("providerTxnRef") String providerTxnRef);
+
+    @Query("SELECT pt.order.orderId FROM PaymentTransaction pt WHERE pt.id = :id")
+    Optional<Long> findOrderIdById(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT pt FROM PaymentTransaction pt WHERE pt.id = :id")
+    Optional<PaymentTransaction> findByIdForUpdate(@Param("id") Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT pt FROM PaymentTransaction pt WHERE pt.providerTxnRef = :providerTxnRef")
     Optional<PaymentTransaction> findByProviderTxnRefForUpdate(@Param("providerTxnRef") String providerTxnRef);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT pt FROM PaymentTransaction pt WHERE pt.order.orderId = :orderId ORDER BY pt.id ASC")
+    List<PaymentTransaction> findByOrderIdForUpdate(@Param("orderId") Long orderId);
 
     List<PaymentTransaction> findByOrderOrderIdOrderByCreatedAtDesc(Long orderId);
 }

@@ -80,6 +80,18 @@ public class DashboardController {
         }
         response.put("recentOrders", recentOrders);
 
+        // 6. Tách bạch doanh thu, tiền thực thu, chờ thanh toán, đã trả chưa giao, fulfillment_hold và hoàn tiền
+        Map<String, Object> financialSummary = new HashMap<>();
+        try {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM v_order_financial_summary LIMIT 1");
+            if (!rows.isEmpty()) {
+                financialSummary = rows.get(0);
+            }
+        } catch (Exception e) {
+            financialSummary = Map.of();
+        }
+        response.put("financialSummary", financialSummary);
+
         return ResponseEntity.ok(response);
     }
 }

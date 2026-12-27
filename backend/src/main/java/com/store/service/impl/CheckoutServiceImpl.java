@@ -6,12 +6,17 @@ import com.store.entity.*;
 import com.store.payment.VNPayService;
 import com.store.repository.*;
 import com.store.service.CheckoutService;
+import com.store.service.OrderStatusTransitionPolicy;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -45,7 +50,10 @@ public class CheckoutServiceImpl implements CheckoutService {
     private final SystemSettingRepository systemSettingRepository;
     private final CartRepository cartRepository;
     private final CartItemRepository cartItemRepository;
+    private final AuditLogRepository auditLogRepository;
     private final VNPayService vnPayService;
+    private final JdbcTemplate jdbcTemplate;
+    private final PlatformTransactionManager transactionManager;
     private final EntityManager entityManager;
     private final ObjectMapper objectMapper;
 
@@ -388,10 +396,21 @@ public class CheckoutServiceImpl implements CheckoutService {
             }
         }
 
-        // 2. PostgreSQL Advisory Lock on Customer ID to serialize concurrent requests from this user
+        // 2. PostgreSQL Advisory Lock (L1a: customerId, L1b: phoneHash) to serialize concurrent requests
         entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(:cId)")
                 .setParameter("cId", customer.getCustomerId())
                 .getSingleResult();
+
+        String normalizedPhone = request.getCustomerPhone();
+        if (normalizedPhone == null || normalizedPhone.isBlank()) {
+            normalizedPhone = customer.getPhone();
+        }
+        if (normalizedPhone != null && !normalizedPhone.isBlank()) {
+            normalizedPhone = normalizedPhone.trim();
+            entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(:pHash)")
+                    .setParameter("pHash", (long) normalizedPhone.hashCode())
+                    .getSingleResult();
+        }
 
         // 3. Giới hạn tối đa 3 đơn STORE đang giữ hàng (CONFIRMED) của user
         boolean isStorePickup = "STORE_PICKUP".equalsIgnoreCase(request.getReceiveType());
@@ -409,6 +428,27 @@ public class CheckoutServiceImpl implements CheckoutService {
         // 4. Deadlock Prevention: Sắp xếp các item theo variantId ASC
         List<CheckoutSubmitRequest.ItemRequest> sortedItems = new ArrayList<>(request.getItems());
         sortedItems.sort(Comparator.comparing(CheckoutSubmitRequest.ItemRequest::getVariantId));
+
+        // 4.1 Chống double-checkout cùng 1 giỏ hàng khi đổi Idempotency-Key (đã xác nhận Mua ngay luôn thêm vào cart_items trước)
+        Cart userCart = cartRepository.findByCustomerCustomerId(customer.getCustomerId()).orElse(null);
+        Map<Long, Integer> requestedQtyByVariant = new LinkedHashMap<>();
+        for (CheckoutSubmitRequest.ItemRequest item : sortedItems) {
+            int q = item.getQuantity() != null && item.getQuantity() > 0 ? item.getQuantity() : 1;
+            requestedQtyByVariant.merge(item.getVariantId(), q, Integer::sum);
+        }
+        if (userCart == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Giỏ hàng đã thay đổi hoặc đơn hàng vừa được tạo trước đó. Vui lòng tải lại giỏ hàng.");
+        }
+        Map<Long, Integer> cartQtyByVariant = cartItemRepository.findByIdCartId(userCart.getCartId()).stream()
+                .collect(Collectors.toMap(ci -> ci.getVariant().getVariantId(), CartItem::getQuantity, Integer::sum));
+        for (Map.Entry<Long, Integer> entry : requestedQtyByVariant.entrySet()) {
+            int availableInCart = cartQtyByVariant.getOrDefault(entry.getKey(), 0);
+            if (availableInCart < entry.getValue()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Giỏ hàng đã thay đổi hoặc đơn hàng vừa được tạo trước đó. Vui lòng tải lại giỏ hàng.");
+            }
+        }
 
         // 5. Xác định kho xuất hàng
         Integer targetWarehouseId = null;
@@ -454,17 +494,7 @@ public class CheckoutServiceImpl implements CheckoutService {
                     throw new IllegalArgumentException("Sản phẩm Flash Sale '" + product.getName() + "' chỉ được mua tối đa 1 sản phẩm trên mỗi tài khoản / số điện thoại.");
                 }
 
-                String phone = request.getCustomerPhone();
-                if (phone == null || phone.isBlank()) {
-                    phone = customer != null ? customer.getPhone() : null;
-                }
-                if (phone != null) {
-                    phone = phone.trim();
-                    // Khóa Advisory trên Phone Hash để serialize các request cùng SĐT
-                    entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(:pHash)")
-                            .setParameter("pHash", (long) phone.hashCode())
-                            .getSingleResult();
-                }
+                String phone = normalizedPhone;
 
                 // Kiểm tra đã mua hoặc đang giữ chỗ chưa (trong cùng transaction)
                 int purchased = flashSaleUserPurchaseRepository.countPurchasedByCustomerOrPhone(
@@ -578,6 +608,7 @@ public class CheckoutServiceImpl implements CheckoutService {
         Order order = Order.builder()
                 .orderCode(orderCode)
                 .customer(customer)
+                .couponId(lockedCoupon != null ? lockedCoupon.getCouponId() : null)
                 .orderDate(now)
                 .status(initialStatus)
                 .receiveType(isStorePickup ? "STORE_PICKUP" : "HOME_DELIVERY")
@@ -592,7 +623,8 @@ public class CheckoutServiceImpl implements CheckoutService {
                 .needInvoice(request.isNeedInvoice())
                 .paymentMethod(request.getPaymentMethod())
                 .subtotal(subtotal)
-                .discountAmount(directDiscount)
+                // discount_amount chỉ dành cho giảm giá cấp đơn không phải voucher; chênh lệch giá niêm yết đã lưu ở order_items.original_price/sale_price
+                .discountAmount(BigDecimal.ZERO)
                 .voucherDiscount(voucherDiscount)
                 .shippingFee(shippingFee)
                 .totalAmount(totalAmount)
@@ -609,7 +641,9 @@ public class CheckoutServiceImpl implements CheckoutService {
             oi.setOrder(savedOrder);
         }
         savedOrder.setItems(orderItems);
-        orderRepository.save(savedOrder);
+        orderRepository.saveAndFlush(savedOrder);
+        // Đồng bộ lại giá trị do trigger V5 tính toán (subtotal / total_amount)
+        entityManager.refresh(savedOrder);
 
         // Lưu InventoryReservation
         for (OrderItem oi : orderItems) {
@@ -688,7 +722,12 @@ public class CheckoutServiceImpl implements CheckoutService {
         // Sinh payment URL nếu là VNPAY
         String paymentUrl = null;
         if ("VNPAY".equalsIgnoreCase(provider)) {
-            paymentUrl = vnPayService.createPaymentUrl(providerTxnRef, totalAmount.longValue(), ipAddress != null ? ipAddress : "127.0.0.1");
+            paymentUrl = vnPayService.createPaymentUrl(
+                    savedOrder.getOrderCode(),
+                    providerTxnRef,
+                    totalAmount.longValue(),
+                    ipAddress != null ? ipAddress : "127.0.0.1"
+            );
         }
 
         CheckoutSubmitResponse response = CheckoutSubmitResponse.builder()
@@ -789,31 +828,92 @@ public class CheckoutServiceImpl implements CheckoutService {
     @Override
     @Transactional
     public boolean handlePaymentSuccess(String providerTxnRef, String gatewayTxnNo, String callbackPayload) {
-        PaymentTransaction txn = paymentTransactionRepository.findByProviderTxnRef(providerTxnRef).orElse(null);
+        // Global Lock Ordering: đọc orderId không khóa -> L2 (Order) -> L3 (PaymentTransaction) -> L4 -> L5 (Coupon)
+        Long orderId = paymentTransactionRepository.findOrderIdByProviderTxnRef(providerTxnRef).orElse(null);
+        if (orderId == null) {
+            log.warn("Không tìm thấy giao dịch thanh toán với provider_txn_ref = {}", providerTxnRef);
+            return false;
+        }
+
+        Order order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+        if (order == null) {
+            log.warn("Không tìm thấy đơn hàng #{} cho giao dịch {}", orderId, providerTxnRef);
+            return false;
+        }
+
+        PaymentTransaction txn = paymentTransactionRepository.findByProviderTxnRefForUpdate(providerTxnRef).orElse(null);
         if (txn == null) {
             log.warn("Không tìm thấy giao dịch thanh toán với provider_txn_ref = {}", providerTxnRef);
             return false;
         }
 
-        if (PaymentTransaction.STATUS_SUCCESS.equalsIgnoreCase(txn.getStatus())) {
-            log.info("Giao dịch {} đã được xác nhận thành công trước đó (Idempotent)", providerTxnRef);
+        String txnStatus = txn.getStatus();
+        if (PaymentTransaction.STATUS_SUCCESS.equalsIgnoreCase(txnStatus)
+                || PaymentTransaction.STATUS_REFUND_PENDING.equalsIgnoreCase(txnStatus)
+                || PaymentTransaction.STATUS_REFUND_PROCESSING.equalsIgnoreCase(txnStatus)
+                || PaymentTransaction.STATUS_REFUNDED.equalsIgnoreCase(txnStatus)) {
+            log.info("Giao dịch {} đã được xử lý trước đó với trạng thái {} (Idempotent)", providerTxnRef, txnStatus);
             return true;
         }
 
-        Order order = txn.getOrder();
+        Long txnId = txn.getId();
+        Long customerId = order.getCustomer() != null ? order.getCustomer().getCustomerId() : null;
+        String orderCode = order.getOrderCode();
         OffsetDateTime now = OffsetDateTime.now();
 
+        // Chặn IPN thành công biến đơn đã hủy / hoàn trả thành paid -> chuyển giao dịch sang REFUND_PENDING + cảnh báo admin
+        if (order.getStatus() == OrderStatus.cancelled || order.getStatus() == OrderStatus.returned) {
+            String prevStatus = order.getStatus().name();
+            log.warn("Đơn hàng #{} đang ở trạng thái {}, nhưng nhận IPN thanh toán thành công! Chuyển giao dịch {} sang REFUND_PENDING.",
+                    orderId, prevStatus, providerTxnRef);
+            txn.setStatus(PaymentTransaction.STATUS_REFUND_PENDING);
+            txn.setProviderTransactionNo(gatewayTxnNo);
+            txn.setCallbackPayload(callbackPayload);
+            txn.setPaidAt(now);
+            paymentTransactionRepository.saveAndFlush(txn);
+
+            writeOrderAuditLog(orderId, prevStatus, prevStatus,
+                    "IPN_SUCCESS_ON_" + prevStatus.toUpperCase(),
+                    "txnRef=" + providerTxnRef + ", gatewayTxnNo=" + gatewayTxnNo);
+            createUrgentOrderTicket(orderId, customerId,
+                    "Cần hoàn tiền đơn " + orderCode + " (đã thanh toán sau khi hủy)",
+                    "Nhận IPN thanh toán thành công (" + providerTxnRef + " / " + gatewayTxnNo
+                            + ") cho đơn hàng đang ở trạng thái " + prevStatus
+                            + ". Giao dịch đã được chuyển sang REFUND_PENDING, vui lòng kiểm tra và hoàn tiền.");
+            return true;
+        }
+
+        boolean reConsumeReleasedVoucher = false;
         // Kiểm tra xem đơn hàng có bị EXPIRED do IPN đến trễ không
         if (order.getStatus() == OrderStatus.expired) {
-            log.warn("Đơn hàng #{} đã hết hạn (EXPIRED), IPN đến trễ! Đang thử re-reserve tồn kho...", order.getOrderId());
-            boolean reReserved = attemptReReserve(order);
+            log.warn("Đơn hàng #{} đã hết hạn (EXPIRED), IPN đến trễ! Đang thử re-reserve tồn kho...", orderId);
+            boolean reReserved = attemptReReserve(orderId, now);
+            // Reload và khóa lại đúng thứ tự L2 -> L3 sau khi @Modifying(clearAutomatically = true) xóa persistence context
+            order = orderRepository.findByIdForUpdate(orderId).orElseThrow();
+            txn = paymentTransactionRepository.findByIdForUpdate(txnId).orElseThrow();
             if (!reReserved) {
+                // Đã thu tiền nhưng hết hàng: KHÔNG trừ kho âm, KHÔNG tạo reservation giả
+                order.setStatus(OrderStatus.fulfillment_hold);
+                order.setUpdatedAt(now);
+                orderRepository.saveAndFlush(order);
+
                 txn.setStatus(PaymentTransaction.STATUS_REFUND_PENDING);
+                txn.setProviderTransactionNo(gatewayTxnNo);
                 txn.setCallbackPayload(callbackPayload);
-                paymentTransactionRepository.save(txn);
-                log.error("Re-reserve thất bại do hết hàng. Chuyển giao dịch sang REFUND_PENDING để kế toán hoàn tiền.");
+                txn.setPaidAt(now);
+                paymentTransactionRepository.saveAndFlush(txn);
+
+                writeOrderAuditLog(orderId, OrderStatus.expired.name(), OrderStatus.fulfillment_hold.name(),
+                        "IPN_LATE_OUT_OF_STOCK",
+                        "txnRef=" + providerTxnRef + ", gatewayTxnNo=" + gatewayTxnNo);
+                createUrgentOrderTicket(orderId, customerId,
+                        "KHẨN: Đơn " + orderCode + " đã thu tiền nhưng hết hàng (fulfillment_hold)",
+                        "Đơn hàng hết hạn và đã nhận IPN VNPay thành công (" + providerTxnRef + " / " + gatewayTxnNo
+                                + ") nhưng kho không đủ để giữ lại hàng. Đơn đã chuyển sang fulfillment_hold và giao dịch ở REFUND_PENDING.");
+                log.error("Re-reserve thất bại do hết hàng. Chuyển đơn #{} sang fulfillment_hold và giao dịch sang REFUND_PENDING.", orderId);
                 return true;
             }
+            reConsumeReleasedVoucher = true;
         }
 
         // Cập nhật PaymentTransaction sang SUCCESS
@@ -821,81 +921,220 @@ public class CheckoutServiceImpl implements CheckoutService {
         txn.setProviderTransactionNo(gatewayTxnNo);
         txn.setCallbackPayload(callbackPayload);
         txn.setPaidAt(now);
-        paymentTransactionRepository.save(txn);
+        paymentTransactionRepository.saveAndFlush(txn);
 
         // Cập nhật Order sang PAID
         order.setStatus(OrderStatus.paid);
         order.setUpdatedAt(now);
-        orderRepository.save(order);
+        orderRepository.saveAndFlush(order);
 
-        // Consume Tồn kho
-        List<InventoryReservation> reservations = inventoryReservationRepository.findByOrderOrderIdAndStatus(order.getOrderId(), "RESERVED");
-        for (InventoryReservation res : reservations) {
-            inventoryRepository.atomicConsumeStock(res.getVariant().getVariantId(), res.getWarehouse().getWarehouseId(), res.getQuantity());
+        // Consume Tồn kho, Flash Sale (L4) và Voucher (L5)
+        consumeOrderReservations(orderId, now, reConsumeReleasedVoucher);
+
+        log.info("Đơn hàng #{} đã chuyển sang trạng thái PAID và consume toàn bộ tồn kho thành công.", orderId);
+        return true;
+    }
+
+    private void consumeOrderReservations(Long orderId, OffsetDateTime now, boolean reConsumeReleasedVoucher) {
+        List<InventoryReservation> reservations = inventoryReservationRepository.findByOrderOrderIdAndStatus(orderId, "RESERVED");
+        List<ReservationSnapshot> snapshots = reservations.stream()
+                .map(res -> new ReservationSnapshot(
+                        res.getId(),
+                        res.getVariant().getVariantId(),
+                        res.getWarehouse().getWarehouseId(),
+                        res.getQuantity(),
+                        res.getFlashSaleItemId(),
+                        res.getStatus()
+                ))
+                .sorted(Comparator.comparing(ReservationSnapshot::variantId)
+                        .thenComparing(ReservationSnapshot::warehouseId))
+                .toList();
+
+        Order orderRef = orderRepository.findById(orderId).orElse(null);
+        Long customerId = (orderRef != null && orderRef.getCustomer() != null) ? orderRef.getCustomer().getCustomerId() : null;
+
+        // L4a: FlashSaleItem sorted by id ASC
+        List<ReservationSnapshot> flashSnapshots = snapshots.stream()
+                .filter(s -> s.flashSaleItemId() != null)
+                .sorted(Comparator.comparing(ReservationSnapshot::flashSaleItemId))
+                .toList();
+        for (ReservationSnapshot s : flashSnapshots) {
+            int fsUpdated = flashSaleItemRepository.atomicConsumeQuantity(s.flashSaleItemId(), s.quantity());
+            if (fsUpdated == 0) {
+                throw new IllegalStateException("Không thể trừ suất Flash Sale #" + s.flashSaleItemId()
+                        + " (đơn #" + orderId + ").");
+            }
+            FlashSaleItem fsItem = flashSaleItemRepository.findById(s.flashSaleItemId()).orElse(null);
+            Order managedOrder = orderRepository.getReferenceById(orderId);
+            Customer managedCustomer = customerId != null ? entityManager.getReference(Customer.class, customerId) : null;
+            FlashSaleUserPurchase fsup = FlashSaleUserPurchase.builder()
+                    .item(fsItem)
+                    .customer(managedCustomer)
+                    .order(managedOrder)
+                    .quantity(s.quantity())
+                    .purchasedAt(now)
+                    .build();
+            flashSaleUserPurchaseRepository.saveAndFlush(fsup);
+        }
+
+        // L4b: Inventory sorted by (variantId, warehouseId) ASC
+        for (ReservationSnapshot s : snapshots) {
+            int updated = inventoryRepository.atomicConsumeStock(s.variantId(), s.warehouseId(), s.quantity());
+            if (updated == 0) {
+                throw new IllegalStateException("Không thể trừ tồn kho giữ chỗ cho biến thể #" + s.variantId()
+                        + " tại kho #" + s.warehouseId() + " (đơn #" + orderId + ").");
+            }
+            InventoryReservation res = inventoryReservationRepository.findById(s.reservationId()).orElseThrow();
             res.setStatus("CONSUMED");
             res.setUpdatedAt(now);
-            inventoryReservationRepository.save(res);
-
-            // Consume Flash Sale nếu có
-            if (res.getFlashSaleItemId() != null) {
-                flashSaleItemRepository.atomicConsumeQuantity(res.getFlashSaleItemId(), res.getQuantity());
-                FlashSaleItem fsItem = flashSaleItemRepository.findById(res.getFlashSaleItemId()).orElse(null);
-                FlashSaleUserPurchase fsup = FlashSaleUserPurchase.builder()
-                        .item(fsItem)
-                        .customer(order.getCustomer())
-                        .order(order)
-                        .quantity(res.getQuantity())
-                        .purchasedAt(now)
-                        .build();
-                flashSaleUserPurchaseRepository.save(fsup);
-            }
+            inventoryReservationRepository.saveAndFlush(res);
         }
 
-        // Consume Voucher
-        Optional<VoucherUsage> vuOpt = voucherUsageRepository.findByCouponCouponIdAndOrderOrderId(order.getCouponId(), order.getOrderId());
+        // L5: Lock Coupon trước khi cập nhật usedCount / reservedCount
+        Optional<VoucherUsage> vuOpt = voucherUsageRepository.findByOrderOrderId(orderId);
         if (vuOpt.isPresent()) {
             VoucherUsage vu = vuOpt.get();
-            if ("RESERVED".equals(vu.getStatus())) {
-                vu.setStatus("CONSUMED");
-                voucherUsageRepository.save(vu);
-
-                Coupon c = vu.getCoupon();
-                c.setUsedCount(c.getUsedCount() + 1);
-                c.setReservedCount(Math.max(0, c.getReservedCount() - 1));
-                couponRepository.save(c);
+            Integer couponId = vu.getCoupon() != null ? vu.getCoupon().getCouponId() : null;
+            if (couponId != null) {
+                Coupon c = couponRepository.findByIdWithLock(couponId).orElse(null);
+                if (c != null) {
+                    if ("RESERVED".equals(vu.getStatus())) {
+                        vu.setStatus("CONSUMED");
+                        voucherUsageRepository.save(vu);
+                        c.setUsedCount(c.getUsedCount() + 1);
+                        c.setReservedCount(Math.max(0, c.getReservedCount() - 1));
+                        couponRepository.save(c);
+                    } else if (reConsumeReleasedVoucher && "RELEASED".equals(vu.getStatus())) {
+                        boolean hasQuota = c.getUsageLimit() == null || (c.getUsedCount() + c.getReservedCount()) < c.getUsageLimit();
+                        if (hasQuota) {
+                            vu.setStatus("CONSUMED");
+                            voucherUsageRepository.save(vu);
+                            c.setUsedCount(c.getUsedCount() + 1);
+                            couponRepository.save(c);
+                        } else {
+                            log.warn("IPN đến trễ cho đơn #{} nhưng voucher {} đã hết lượt (usageLimit={}); giữ VoucherUsage ở RELEASED để kế toán đối soát.",
+                                    orderId, c.getCode(), c.getUsageLimit());
+                        }
+                    }
+                }
             }
         }
+    }
 
-        log.info("Đơn hàng #{} đã chuyển sang trạng thái PAID và consume toàn bộ tồn kho thành công.", order.getOrderId());
-        return true;
+    @Override
+    @Transactional
+    public Order transitionOrderStatus(Long orderId, OrderStatus newStatus) {
+        // L2: Lock Order trước mọi bảng khác
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng với mã ID: " + orderId));
+
+        OrderStatus previousStatus = order.getStatus();
+        if (previousStatus == newStatus) {
+            return orderRepository.findByIdWithItems(orderId).orElse(order);
+        }
+
+        String paymentMethod = order.getPaymentMethod();
+        OrderStatusTransitionPolicy.validate(previousStatus, newStatus, paymentMethod);
+
+        OffsetDateTime now = OffsetDateTime.now();
+        Long customerId = order.getCustomer() != null ? order.getCustomer().getCustomerId() : null;
+        String orderCode = order.getOrderCode();
+
+        // L3: Lock PaymentTransactions (id ASC) trước L4/L5
+        List<PaymentTransaction> lockedTxns = paymentTransactionRepository.findByOrderIdForUpdate(orderId);
+
+        order.setStatus(newStatus);
+        order.setUpdatedAt(now);
+        orderRepository.saveAndFlush(order);
+
+        boolean shouldConsume = newStatus == OrderStatus.paid
+                || newStatus == OrderStatus.processing
+                || newStatus == OrderStatus.shipped
+                || newStatus == OrderStatus.completed
+                || (newStatus == OrderStatus.confirmed
+                    && (previousStatus == OrderStatus.pending_payment || previousStatus == OrderStatus.pending));
+
+        if (shouldConsume) {
+            // Cập nhật giao dịch thanh toán thủ công (STORE / BANK_QR / COD) từ INITIATED sang SUCCESS
+            if (paymentMethod == null || !"VNPAY".equalsIgnoreCase(paymentMethod.trim())) {
+                for (PaymentTransaction t : lockedTxns) {
+                    if (PaymentTransaction.STATUS_INITIATED.equalsIgnoreCase(t.getStatus())
+                            || "PENDING".equalsIgnoreCase(t.getStatus())) {
+                        t.setStatus(PaymentTransaction.STATUS_SUCCESS);
+                        t.setPaidAt(now);
+                        t.setCallbackPayload("MANUAL_STATUS_" + newStatus.name().toUpperCase());
+                        paymentTransactionRepository.saveAndFlush(t);
+                    }
+                }
+            }
+            consumeOrderReservations(orderId, now, false);
+        } else if (newStatus == OrderStatus.cancelled || newStatus == OrderStatus.returned) {
+            // Nếu đơn đã thu tiền thành công -> KHÔNG tự đánh dấu REFUNDED, chuyển sang REFUND_PENDING + cảnh báo
+            boolean flaggedRefund = false;
+            for (PaymentTransaction t : lockedTxns) {
+                if (PaymentTransaction.STATUS_SUCCESS.equalsIgnoreCase(t.getStatus())) {
+                    t.setStatus(PaymentTransaction.STATUS_REFUND_PENDING);
+                    paymentTransactionRepository.saveAndFlush(t);
+                    flaggedRefund = true;
+                }
+            }
+            if (flaggedRefund) {
+                writeOrderAuditLog(orderId, previousStatus.name(), newStatus.name(),
+                        "CANCEL_OR_RETURN_PAID_ORDER",
+                        "Chuyển giao dịch SUCCESS sang REFUND_PENDING");
+                createUrgentOrderTicket(orderId, customerId,
+                        "Cần hoàn tiền đơn " + orderCode + " (" + newStatus.name() + ")",
+                        "Đơn hàng đã thanh toán thành công được chuyển từ " + previousStatus
+                                + " sang " + newStatus + ". Giao dịch đã chuyển sang REFUND_PENDING để kế toán xác nhận hoàn tiền.");
+            }
+            releaseOrderReservationsLocked(orderId, now);
+        }
+
+        return orderRepository.findByIdWithItems(orderId)
+                .or(() -> orderRepository.findById(orderId))
+                .orElseThrow();
     }
 
     @Override
     @Transactional
     public boolean handlePaymentFailure(String providerTxnRef, String callbackPayload) {
-        PaymentTransaction txn = paymentTransactionRepository.findByProviderTxnRef(providerTxnRef).orElse(null);
+        // Global Lock Ordering: L2 (Order) -> L3 (PaymentTransaction) -> L4 -> L5
+        Long orderId = paymentTransactionRepository.findOrderIdByProviderTxnRef(providerTxnRef).orElse(null);
+        if (orderId == null) {
+            log.warn("Không tìm thấy giao dịch thanh toán: {}", providerTxnRef);
+            return false;
+        }
+
+        Order order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+        PaymentTransaction txn = paymentTransactionRepository.findByProviderTxnRefForUpdate(providerTxnRef).orElse(null);
         if (txn == null) {
             log.warn("Không tìm thấy giao dịch thanh toán: {}", providerTxnRef);
             return false;
         }
 
-        if ("SUCCESS".equalsIgnoreCase(txn.getStatus())) {
-            log.info("Giao dịch {} đã thành công trước đó, không thể đánh dấu thất bại", providerTxnRef);
+        String txnStatus = txn.getStatus();
+        if (PaymentTransaction.STATUS_SUCCESS.equalsIgnoreCase(txnStatus)
+                || PaymentTransaction.STATUS_REFUND_PENDING.equalsIgnoreCase(txnStatus)
+                || PaymentTransaction.STATUS_REFUND_PROCESSING.equalsIgnoreCase(txnStatus)
+                || PaymentTransaction.STATUS_REFUNDED.equalsIgnoreCase(txnStatus)) {
+            log.info("Giao dịch {} đang ở trạng thái {}, không thể đánh dấu thất bại", providerTxnRef, txnStatus);
             return true;
         }
 
-        txn.setStatus("FAILED");
+        OffsetDateTime now = OffsetDateTime.now();
+        txn.setStatus(PaymentTransaction.STATUS_FAILED);
         txn.setCallbackPayload(callbackPayload);
-        paymentTransactionRepository.save(txn);
+        paymentTransactionRepository.saveAndFlush(txn);
 
-        Order order = txn.getOrder();
-        if (order != null && (order.getStatus() == OrderStatus.pending_payment || order.getStatus() == OrderStatus.confirmed || order.getStatus() == OrderStatus.pending)) {
+        if (order != null && (order.getStatus() == OrderStatus.pending_payment
+                || order.getStatus() == OrderStatus.confirmed
+                || order.getStatus() == OrderStatus.pending)) {
             order.setStatus(OrderStatus.cancelled);
-            order.setUpdatedAt(OffsetDateTime.now());
-            orderRepository.save(order);
+            order.setUpdatedAt(now);
+            orderRepository.saveAndFlush(order);
 
-            // Hoàn lại suất Flash Sale và tồn kho
-            releaseOrderReservations(order.getOrderId());
+            // Hoàn lại suất Flash Sale, tồn kho và voucher (đã giữ L2 Order)
+            releaseOrderReservationsLocked(order.getOrderId(), now);
             log.info("Giao dịch thất bại: Đã giải phóng giữ chỗ cho đơn hàng #{}", order.getOrderId());
         }
         return true;
@@ -904,33 +1143,63 @@ public class CheckoutServiceImpl implements CheckoutService {
     @Override
     @Transactional
     public void handleOrderCancellation(Long orderId) {
-        Order order = orderRepository.findById(orderId).orElse(null);
-        if (order == null) return;
         releaseOrderReservations(orderId);
     }
 
     @Override
     @Transactional
     public void releaseOrderReservations(Long orderId) {
-        OffsetDateTime now = OffsetDateTime.now();
+        if (orderRepository.findByIdForUpdate(orderId).isEmpty()) {
+            return;
+        }
+        releaseOrderReservationsLocked(orderId, OffsetDateTime.now());
+    }
+
+    /**
+     * Phải được gọi khi transaction đã giữ L2 lock trên orders(orderId).
+     */
+    private void releaseOrderReservationsLocked(Long orderId, OffsetDateTime now) {
         List<InventoryReservation> reservations = inventoryReservationRepository.findByOrderOrderId(orderId);
-        for (InventoryReservation res : reservations) {
-            if ("RESERVED".equals(res.getStatus())) {
-                inventoryRepository.atomicReleaseStock(res.getVariant().getVariantId(), res.getWarehouse().getWarehouseId(), res.getQuantity());
-                if (res.getFlashSaleItemId() != null) {
-                    flashSaleItemRepository.atomicReleaseQuantity(res.getFlashSaleItemId(), res.getQuantity());
-                }
+        List<ReservationSnapshot> snapshots = reservations.stream()
+                .map(res -> new ReservationSnapshot(
+                        res.getId(),
+                        res.getVariant().getVariantId(),
+                        res.getWarehouse().getWarehouseId(),
+                        res.getQuantity(),
+                        res.getFlashSaleItemId(),
+                        res.getStatus()
+                ))
+                .sorted(Comparator.comparing(ReservationSnapshot::variantId)
+                        .thenComparing(ReservationSnapshot::warehouseId))
+                .toList();
+
+        // L4a: FlashSaleItem sorted by id ASC
+        List<ReservationSnapshot> flashSnapshots = snapshots.stream()
+                .filter(s -> s.flashSaleItemId() != null)
+                .sorted(Comparator.comparing(ReservationSnapshot::flashSaleItemId))
+                .toList();
+        for (ReservationSnapshot s : flashSnapshots) {
+            if ("RESERVED".equals(s.status())) {
+                flashSaleItemRepository.atomicReleaseQuantity(s.flashSaleItemId(), s.quantity());
+            } else if ("CONSUMED".equals(s.status())) {
+                flashSaleItemRepository.atomicRefundSoldQuantity(s.flashSaleItemId(), s.quantity());
+            }
+        }
+
+        // L4b: Inventory sorted by (variantId, warehouseId) ASC
+        for (ReservationSnapshot s : snapshots) {
+            if ("RESERVED".equals(s.status())) {
+                inventoryRepository.atomicReleaseStock(s.variantId(), s.warehouseId(), s.quantity());
+                InventoryReservation res = inventoryReservationRepository.findById(s.reservationId()).orElseThrow();
                 res.setStatus("CANCELLED");
                 res.setUpdatedAt(now);
-                inventoryReservationRepository.save(res);
-            } else if ("CONSUMED".equals(res.getStatus())) {
-                inventoryRepository.atomicReleaseStock(res.getVariant().getVariantId(), res.getWarehouse().getWarehouseId(), res.getQuantity());
-                if (res.getFlashSaleItemId() != null) {
-                    flashSaleItemRepository.atomicRefundSoldQuantity(res.getFlashSaleItemId(), res.getQuantity());
-                }
+                inventoryReservationRepository.saveAndFlush(res);
+            } else if ("CONSUMED".equals(s.status())) {
+                inventoryRepository.atomicRestoreStock(s.variantId(), s.warehouseId(), s.quantity());
+                InventoryReservation res = inventoryReservationRepository.findById(s.reservationId()).orElseThrow();
                 res.setStatus("CANCELLED");
                 res.setUpdatedAt(now);
-                inventoryReservationRepository.save(res);
+                inventoryReservationRepository.saveAndFlush(res);
             }
         }
 
@@ -941,85 +1210,335 @@ public class CheckoutServiceImpl implements CheckoutService {
             log.warn("Không thể xóa flash_sale_user_purchase cho đơn hàng #" + orderId, e);
         }
 
-        // Hoàn Voucher nếu có
+        // L5: Hoàn Voucher có khóa Coupon
         Optional<VoucherUsage> vuOpt = voucherUsageRepository.findByOrderOrderId(orderId);
         if (vuOpt.isPresent()) {
             VoucherUsage vu = vuOpt.get();
-            if ("RESERVED".equals(vu.getStatus())) {
-                vu.setStatus("RELEASED");
-                voucherUsageRepository.save(vu);
-                Coupon c = vu.getCoupon();
-                c.setReservedCount(Math.max(0, c.getReservedCount() - 1));
-                couponRepository.save(c);
-            } else if ("CONSUMED".equals(vu.getStatus())) {
-                vu.setStatus("CANCELLED");
-                voucherUsageRepository.save(vu);
-                Coupon c = vu.getCoupon();
-                c.setUsedCount(Math.max(0, c.getUsedCount() - 1));
-                couponRepository.save(c);
+            Integer couponId = vu.getCoupon() != null ? vu.getCoupon().getCouponId() : null;
+            if (couponId != null) {
+                Coupon c = couponRepository.findByIdWithLock(couponId).orElse(null);
+                if (c != null) {
+                    if ("RESERVED".equals(vu.getStatus())) {
+                        vu.setStatus("RELEASED");
+                        voucherUsageRepository.save(vu);
+                        c.setReservedCount(Math.max(0, c.getReservedCount() - 1));
+                        couponRepository.save(c);
+                    } else if ("CONSUMED".equals(vu.getStatus())) {
+                        vu.setStatus("CANCELLED");
+                        voucherUsageRepository.save(vu);
+                        c.setUsedCount(Math.max(0, c.getUsedCount() - 1));
+                        couponRepository.save(c);
+                    }
+                }
             }
         }
     }
 
-    private boolean attemptReReserve(Order order) {
-        List<OrderItem> items = order.getItems();
-        for (OrderItem oi : items) {
-            Integer warehouseId = order.getStoreId() != null ? order.getStoreId() : 1;
-            int updated = inventoryRepository.atomicReserveStock(oi.getVariant().getVariantId(), warehouseId, oi.getQuantity());
-            if (updated == 0) {
+    private boolean attemptReReserve(Long orderId, OffsetDateTime now) {
+        List<InventoryReservation> existingReservations = inventoryReservationRepository.findByOrderOrderId(orderId);
+        OffsetDateTime newExpiresAt = now.plusMinutes(15);
+
+        if (!existingReservations.isEmpty()) {
+            List<ReservationSnapshot> targets = existingReservations.stream()
+                    .filter(res -> "EXPIRED".equals(res.getStatus()) || "CANCELLED".equals(res.getStatus()))
+                    .map(res -> new ReservationSnapshot(
+                            res.getId(),
+                            res.getVariant().getVariantId(),
+                            res.getWarehouse().getWarehouseId(),
+                            res.getQuantity(),
+                            res.getFlashSaleItemId(),
+                            res.getStatus()
+                    ))
+                    .sorted(Comparator.comparing(ReservationSnapshot::variantId)
+                            .thenComparing(ReservationSnapshot::warehouseId))
+                    .toList();
+
+            // L4a: FlashSaleItem sorted by flashSaleItemId ASC
+            List<ReservationSnapshot> fsReservedSoFar = new ArrayList<>();
+            List<ReservationSnapshot> flashTargets = targets.stream()
+                    .filter(t -> t.flashSaleItemId() != null)
+                    .sorted(Comparator.comparing(ReservationSnapshot::flashSaleItemId))
+                    .toList();
+            for (ReservationSnapshot target : flashTargets) {
+                int fsUpdated = flashSaleItemRepository.atomicReserveQuantity(target.flashSaleItemId(), target.quantity());
+                if (fsUpdated == 0) {
+                    rollbackFlashSaleReReserved(fsReservedSoFar);
+                    return false;
+                }
+                fsReservedSoFar.add(target);
+            }
+
+            // L4b: Inventory sorted by (variantId, warehouseId) ASC
+            List<ReservationSnapshot> invReservedSoFar = new ArrayList<>();
+            for (ReservationSnapshot target : targets) {
+                int updated = inventoryRepository.atomicReserveStock(target.variantId(), target.warehouseId(), target.quantity());
+                if (updated == 0) {
+                    rollbackInventoryReReserved(invReservedSoFar);
+                    rollbackFlashSaleReReserved(fsReservedSoFar);
+                    return false;
+                }
+                invReservedSoFar.add(target);
+            }
+
+            for (ReservationSnapshot entry : invReservedSoFar) {
+                InventoryReservation res = inventoryReservationRepository.findById(entry.reservationId()).orElseThrow();
+                res.setStatus("RESERVED");
+                res.setExpiresAt(newExpiresAt);
+                res.setUpdatedAt(now);
+                inventoryReservationRepository.saveAndFlush(res);
+            }
+            return true;
+        }
+
+        // Fallback nếu đơn cũ không có bản ghi inventory_reservation
+        Order order = orderRepository.findByIdWithItems(orderId).orElse(null);
+        if (order == null || order.getItems() == null || order.getItems().isEmpty()) {
+            return false;
+        }
+        Integer fallbackWarehouseId = order.getStoreId() != null ? order.getStoreId() : 1;
+        List<ReservationSnapshot> itemTargets = order.getItems().stream()
+                .map(oi -> new ReservationSnapshot(
+                        null,
+                        oi.getVariant().getVariantId(),
+                        fallbackWarehouseId,
+                        oi.getQuantity(),
+                        oi.getFlashSaleItemId(),
+                        "EXPIRED"
+                ))
+                .sorted(Comparator.comparing(ReservationSnapshot::variantId)
+                        .thenComparing(ReservationSnapshot::warehouseId))
+                .toList();
+
+        List<ReservationSnapshot> fsReservedSoFar = new ArrayList<>();
+        List<ReservationSnapshot> flashTargets = itemTargets.stream()
+                .filter(t -> t.flashSaleItemId() != null)
+                .sorted(Comparator.comparing(ReservationSnapshot::flashSaleItemId))
+                .toList();
+        for (ReservationSnapshot target : flashTargets) {
+            int fsUpdated = flashSaleItemRepository.atomicReserveQuantity(target.flashSaleItemId(), target.quantity());
+            if (fsUpdated == 0) {
+                rollbackFlashSaleReReserved(fsReservedSoFar);
                 return false;
             }
+            fsReservedSoFar.add(target);
+        }
+
+        List<ReservationSnapshot> invReservedSoFar = new ArrayList<>();
+        for (ReservationSnapshot target : itemTargets) {
+            int updated = inventoryRepository.atomicReserveStock(target.variantId(), target.warehouseId(), target.quantity());
+            if (updated == 0) {
+                rollbackInventoryReReserved(invReservedSoFar);
+                rollbackFlashSaleReReserved(fsReservedSoFar);
+                return false;
+            }
+            invReservedSoFar.add(target);
+        }
+
+        for (ReservationSnapshot entry : invReservedSoFar) {
+            InventoryReservation res = InventoryReservation.builder()
+                    .order(orderRepository.getReferenceById(orderId))
+                    .variant(entityManager.getReference(ProductVariant.class, entry.variantId()))
+                    .warehouse(entityManager.getReference(Warehouse.class, entry.warehouseId()))
+                    .flashSaleItemId(entry.flashSaleItemId())
+                    .quantity(entry.quantity())
+                    .status("RESERVED")
+                    .expiresAt(newExpiresAt)
+                    .updatedAt(now)
+                    .build();
+            inventoryReservationRepository.saveAndFlush(res);
         }
         return true;
     }
 
+    private void rollbackInventoryReReserved(List<ReservationSnapshot> reservedSoFar) {
+        for (ReservationSnapshot entry : reservedSoFar) {
+            inventoryRepository.atomicReleaseStock(entry.variantId(), entry.warehouseId(), entry.quantity());
+        }
+    }
+
+    private void rollbackFlashSaleReReserved(List<ReservationSnapshot> reservedSoFar) {
+        for (ReservationSnapshot entry : reservedSoFar) {
+            flashSaleItemRepository.atomicReleaseQuantity(entry.flashSaleItemId(), entry.quantity());
+        }
+    }
+
+    private record ReservationSnapshot(
+            Long reservationId,
+            Long variantId,
+            Integer warehouseId,
+            Integer quantity,
+            Long flashSaleItemId,
+            String status
+    ) {}
+
     @Override
-    @Transactional
     public void cleanupExpiredOrders() {
+        TransactionTemplate requiresNewTx = new TransactionTemplate(transactionManager);
+        requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         OffsetDateTime now = OffsetDateTime.now();
-        List<InventoryReservation> expiredReservations = inventoryReservationRepository.findByStatusAndExpiresAtBefore("RESERVED", now);
 
-        Set<Long> processedOrders = new HashSet<>();
+        // 1. Lấy danh sách orderId ứng viên hết hạn (sort ASC), xử lý TỪNG đơn trong 1 transaction riêng
+        //    tuân thủ L2 (Order) -> L4 (FlashSaleItem -> Inventory ASC) -> L5 (Coupon ASC)
+        List<Long> candidateOrderIds = requiresNewTx.execute(status ->
+                inventoryReservationRepository.findByStatusAndExpiresAtBefore("RESERVED", now).stream()
+                        .map(res -> res.getOrder() != null ? res.getOrder().getOrderId() : null)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .sorted()
+                        .toList()
+        );
 
-        for (InventoryReservation res : expiredReservations) {
-            // Hoàn tồn kho
-            inventoryRepository.atomicReleaseStock(res.getVariant().getVariantId(), res.getWarehouse().getWarehouseId(), res.getQuantity());
-            res.setStatus("EXPIRED");
-            res.setUpdatedAt(now);
-            inventoryReservationRepository.save(res);
-
-            // Hoàn Flash Sale nếu có
-            if (res.getFlashSaleItemId() != null) {
-                flashSaleItemRepository.atomicReleaseQuantity(res.getFlashSaleItemId(), res.getQuantity());
-            }
-
-            if (res.getOrder() != null) {
-                Long orderId = res.getOrder().getOrderId();
-                if (!processedOrders.contains(orderId)) {
-                    processedOrders.add(orderId);
-                    orderRepository.findById(orderId).ifPresent(order -> {
-                        if (order.getStatus() == OrderStatus.pending_payment || order.getStatus() == OrderStatus.confirmed) {
-                            order.setStatus(OrderStatus.expired);
-                            order.setUpdatedAt(now);
-                            orderRepository.save(order);
-                        }
-                    });
+        if (candidateOrderIds != null) {
+            for (Long orderId : candidateOrderIds) {
+                try {
+                    requiresNewTx.executeWithoutResult(status -> cleanupSingleExpiredOrder(orderId, now));
+                } catch (Exception e) {
+                    log.error("Lỗi khi dọn dẹp đơn hàng hết hạn #{}: {}", orderId, e.getMessage());
                 }
             }
         }
 
-        // Hoàn Voucher hết hạn
-        List<VoucherUsage> expiredVouchers = voucherUsageRepository.findByStatusAndExpiresAtBefore("RESERVED", now);
-        for (VoucherUsage vu : expiredVouchers) {
-            vu.setStatus("RELEASED");
-            voucherUsageRepository.save(vu);
+        // 2. Dọn voucher_usage mồ côi (chưa gắn reservation RESERVED) -> khóa L5 Coupon ASC
+        requiresNewTx.executeWithoutResult(status -> {
+            List<VoucherUsage> expiredVouchers = voucherUsageRepository.findByStatusAndExpiresAtBefore("RESERVED", now).stream()
+                    .sorted(Comparator.comparing(vu -> vu.getCoupon().getCouponId()))
+                    .toList();
+            for (VoucherUsage vu : expiredVouchers) {
+                Long vuOrderId = vu.getOrder() != null ? vu.getOrder().getOrderId() : null;
+                boolean stillHasReservedStock = vuOrderId != null
+                        && !inventoryReservationRepository.findByOrderOrderIdAndStatus(vuOrderId, "RESERVED").isEmpty();
+                if (stillHasReservedStock) {
+                    continue;
+                }
+                Integer couponId = vu.getCoupon() != null ? vu.getCoupon().getCouponId() : null;
+                if (couponId == null) {
+                    continue;
+                }
+                Coupon c = couponRepository.findByIdWithLock(couponId).orElse(null);
+                if (c != null && "RESERVED".equals(vu.getStatus())) {
+                    vu.setStatus("RELEASED");
+                    voucherUsageRepository.save(vu);
+                    c.setReservedCount(Math.max(0, c.getReservedCount() - 1));
+                    couponRepository.save(c);
+                }
+            }
+            checkoutIdempotencyRepository.deleteExpiredRecords(now);
+        });
+    }
 
-            Coupon c = vu.getCoupon();
-            c.setReservedCount(Math.max(0, c.getReservedCount() - 1));
-            couponRepository.save(c);
+    private void cleanupSingleExpiredOrder(Long orderId, OffsetDateTime now) {
+        // L2: Lock Order trước khi kiểm tra & nhả giữ chỗ
+        Order order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+        if (order == null) {
+            return;
+        }
+        if (order.getStatus() != OrderStatus.pending_payment && order.getStatus() != OrderStatus.confirmed) {
+            return;
         }
 
-        // Dọn Idempotency hết hạn
-        checkoutIdempotencyRepository.deleteExpiredRecords(now);
+        List<InventoryReservation> expiredReservations = inventoryReservationRepository
+                .findByOrderOrderIdAndStatus(orderId, "RESERVED").stream()
+                .filter(res -> res.getExpiresAt() != null && res.getExpiresAt().isBefore(now))
+                .toList();
+        if (expiredReservations.isEmpty()) {
+            return;
+        }
+
+        List<ExpiredReservationSnapshot> snapshots = expiredReservations.stream()
+                .map(res -> new ExpiredReservationSnapshot(
+                        res.getId(),
+                        orderId,
+                        res.getVariant().getVariantId(),
+                        res.getWarehouse().getWarehouseId(),
+                        res.getQuantity(),
+                        res.getFlashSaleItemId()
+                ))
+                .sorted(Comparator.comparing(ExpiredReservationSnapshot::variantId)
+                        .thenComparing(ExpiredReservationSnapshot::warehouseId))
+                .toList();
+
+        // L4a: FlashSaleItem ASC
+        List<ExpiredReservationSnapshot> flashSnapshots = snapshots.stream()
+                .filter(s -> s.flashSaleItemId() != null)
+                .sorted(Comparator.comparing(ExpiredReservationSnapshot::flashSaleItemId))
+                .toList();
+        for (ExpiredReservationSnapshot s : flashSnapshots) {
+            flashSaleItemRepository.atomicReleaseQuantity(s.flashSaleItemId(), s.quantity());
+        }
+
+        // L4b: Inventory (variantId, warehouseId) ASC
+        for (ExpiredReservationSnapshot s : snapshots) {
+            inventoryRepository.atomicReleaseStock(s.variantId(), s.warehouseId(), s.quantity());
+            InventoryReservation res = inventoryReservationRepository.findById(s.reservationId()).orElseThrow();
+            res.setStatus("EXPIRED");
+            res.setUpdatedAt(now);
+            inventoryReservationRepository.saveAndFlush(res);
+        }
+
+        order = orderRepository.findByIdForUpdate(orderId).orElseThrow();
+        if (order.getStatus() == OrderStatus.pending_payment || order.getStatus() == OrderStatus.confirmed) {
+            order.setStatus(OrderStatus.expired);
+            order.setUpdatedAt(now);
+            orderRepository.saveAndFlush(order);
+        }
+
+        // L5: Lock Coupon trước khi giảm reservedCount
+        voucherUsageRepository.findByOrderOrderId(orderId).ifPresent(vu -> {
+            if ("RESERVED".equals(vu.getStatus()) && vu.getCoupon() != null) {
+                Coupon c = couponRepository.findByIdWithLock(vu.getCoupon().getCouponId()).orElse(null);
+                if (c != null) {
+                    vu.setStatus("RELEASED");
+                    voucherUsageRepository.save(vu);
+                    c.setReservedCount(Math.max(0, c.getReservedCount() - 1));
+                    couponRepository.save(c);
+                }
+            }
+        });
     }
+
+    private void writeOrderAuditLog(Long orderId, String oldStatus, String newStatus, String reason, String detail) {
+        try {
+            String oldJson = objectMapper.writeValueAsString(Map.of("status", oldStatus));
+            String newJson = objectMapper.writeValueAsString(Map.of(
+                    "status", newStatus,
+                    "reason", reason,
+                    "detail", detail != null ? detail : ""
+            ));
+            auditLogRepository.save(AuditLog.builder()
+                    .tableName("orders")
+                    .recordId(String.valueOf(orderId))
+                    .action("UPDATE")
+                    .oldData(oldJson)
+                    .newData(newJson)
+                    .createdAt(OffsetDateTime.now())
+                    .build());
+        } catch (Exception e) {
+            log.warn("Không thể ghi audit_logs cho đơn #{}: {}", orderId, e.getMessage());
+        }
+    }
+
+    private void createUrgentOrderTicket(Long orderId, Long customerId, String subject, String description) {
+        if (customerId == null) {
+            return;
+        }
+        try {
+            String safeSubject = subject != null && subject.length() > 200 ? subject.substring(0, 200) : subject;
+            jdbcTemplate.update(
+                    "INSERT INTO public.support_tickets (customer_id, order_id, subject, description, status, priority) " +
+                    "VALUES (?, ?, ?, ?, 'open'::public.ticket_status, 'urgent'::public.ticket_priority)",
+                    customerId, orderId, safeSubject, description
+            );
+        } catch (Exception e) {
+            log.warn("Không thể tạo support_ticket cảnh báo cho đơn #{}: {}", orderId, e.getMessage());
+        }
+    }
+
+    private record ExpiredReservationSnapshot(
+            Long reservationId,
+            Long orderId,
+            Long variantId,
+            Integer warehouseId,
+            Integer quantity,
+            Long flashSaleItemId
+    ) {}
 }

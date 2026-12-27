@@ -10,5 +10,6 @@ public enum OrderStatus {
     completed,
     cancelled,
     expired,
+    fulfillment_hold,
     returned
 }

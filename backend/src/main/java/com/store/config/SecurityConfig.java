@@ -103,7 +103,12 @@ public class SecurityConfig {
                 // Kho vận & Chi nhánh: ADMIN, MANAGER, WAREHOUSE
                 .requestMatchers("/admin/inventory", "/admin/inventory/**",
                         "/admin/stores", "/admin/stores/**").hasAnyRole("ADMIN", "MANAGER", "WAREHOUSE")
-                // Giao dịch thanh toán: ADMIN, MANAGER, ACCOUNTANT, SALES
+                // Giao dịch thanh toán & hoàn tiền (phân tách nhiệm vụ: chỉ ADMIN/ACCOUNTANT xác nhận REFUNDED)
+                .requestMatchers(org.springframework.http.HttpMethod.POST,
+                        "/admin/payments/*/refund-requests/*/confirm",
+                        "/admin/payments/*/refund-requests/*/fail").hasAnyRole("ADMIN", "ACCOUNTANT")
+                .requestMatchers(org.springframework.http.HttpMethod.POST,
+                        "/admin/payments/*/refund-requests").hasAnyRole("ADMIN", "MANAGER", "ACCOUNTANT", "SUPPORT")
                 .requestMatchers("/admin/payments", "/admin/payments/**").hasAnyRole("ADMIN", "MANAGER", "ACCOUNTANT", "SALES")
                 // Khách hàng CRM: ADMIN, MANAGER, SALES, SUPPORT
                 .requestMatchers("/admin/customers", "/admin/customers/**").hasAnyRole("ADMIN", "MANAGER", "SALES", "SUPPORT")

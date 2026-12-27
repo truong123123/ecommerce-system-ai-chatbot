@@ -323,6 +323,16 @@ Dự án cung cấp bộ công cụ script phục vụ kiểm thử và thao tá
 - **JWT Authentication**: Short-lived access tokens signed via HMAC SHA-256 keys.
 - **CORS Policy**: Configured to restrict origin requests exclusively to approved frontend domains.
 
+### Demo VNPay Sandbox với Docker & `ngrok`
+1. Chạy `docker compose up --build -d` (các biến `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_PAY_URL`, `VNPAY_RETURN_URL` đã được truyền vào container `backend`).
+2. Mở tunnel công khai cho backend: `ngrok http 8080`.
+3. Khai báo **IPN URL** trên VNPay Sandbox: `https://<ngrok-domain>/api/v1/payment/callback/vnpay` (VNPay không gọi trực tiếp được vào `localhost`).
+4. Sau khi thanh toán, VNPay redirect về `VNPAY_RETURN_URL?orderCode=ORD-...&txnRef=VNP_...`; trang `/checkout/success` gọi `GET /api/v1/account/orders/by-code/{orderCode}` và tự polling cho tới khi IPN cập nhật trạng thái đơn.
+
+### Checklist Bảo mật trước khi chia sẻ / nộp đồ án
+- Loại bỏ `.env`, `frontend/.env.local` và thư mục `backup/` khỏi file nén `.rar`/`.zip`.
+- Xoay vòng (rotate) Gemini API key, mật khẩu DB/Redis, `JWT_SECRET`, và **tạo mới `CLOUDINARY_API_SECRET`** (vì lịch sử Git cũ còn lưu secret viết cứng trước khi chuyển sang biến môi trường).
+
 ---
 
 ## Quyền riêng tư của chatbot (AI Chatbot Privacy & Compliance)

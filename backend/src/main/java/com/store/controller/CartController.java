@@ -133,22 +133,10 @@ public class CartController {
     }
 
     @PostMapping("/checkout")
-    public ResponseEntity<?> checkout(@Valid @RequestBody CheckoutRequest request) {
-        Customer customer = resolveCurrentCustomer();
-        if (customer == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("message", "Vui lòng đăng nhập để tiến hành thanh toán."));
-        }
-        try {
-            Order order = cartService.checkout(customer, request);
-            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
-                    "message", "Đặt hàng thành công!",
-                    "orderId", order.getOrderId(),
-                    "totalAmount", order.getTotalAmount(),
-                    "status", order.getStatus().name()
-            ));
-        } catch (IllegalArgumentException | IllegalStateException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+    public ResponseEntity<?> checkout() {
+        return ResponseEntity.status(HttpStatus.GONE).body(Map.of(
+                "message", "Endpoint /cart/checkout đã ngừng hỗ trợ. Vui lòng sử dụng POST /api/v1/checkout.",
+                "redirect", "/checkout"
+        ));
     }
 }

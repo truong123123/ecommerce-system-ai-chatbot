@@ -148,4 +148,16 @@ public class CustomerAccountController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", e.getMessage()));
         }
     }
+
+    @GetMapping("/orders/by-code/{orderCode}")
+    public ResponseEntity<?> getOrderSummaryByCode(@PathVariable String orderCode) {
+        try {
+            String email = getCurrentUserEmail();
+            return ResponseEntity.ok(accountService.getOrderSummaryByCode(email, orderCode));
+        } catch (SecurityException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", e.getMessage()));
+        }
+    }
 }
