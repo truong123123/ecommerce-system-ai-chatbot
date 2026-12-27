@@ -31,13 +31,17 @@ const STATUS_DICTIONARY: Record<string, StatusConfig> = {
   delivered: { label: 'Đã giao hàng', variant: 'success' },
   completed: { label: 'Hoàn thành', variant: 'success' },
   cancelled: { label: 'Đã hủy', variant: 'danger' },
+  fulfillment_hold: { label: 'Tạm giữ (hết kho)', variant: 'danger' },
   returned: { label: 'Trả hàng/Hoàn tiền', variant: 'danger' },
 
   // Payments
   initiated: { label: 'Khởi tạo', variant: 'neutral' },
   paid: { label: 'Đã thanh toán', variant: 'success' },
   failed: { label: 'Thất bại', variant: 'danger' },
+  refund_pending: { label: 'Chờ hoàn tiền', variant: 'warning' },
+  refund_processing: { label: 'Đang xử lý hoàn tiền', variant: 'info' },
   refunded: { label: 'Đã hoàn tiền', variant: 'neutral' },
+  expired: { label: 'Đã hết hạn', variant: 'neutral' },
 
   // Inventory & Stock
   in_stock: { label: 'Còn hàng', variant: 'success' },

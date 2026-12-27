@@ -46,11 +46,43 @@ const STATUS_OPTIONS = [
   { value: 'pending', label: 'Chờ xử lý' },
   { value: 'pending_payment', label: 'Chờ thanh toán' },
   { value: 'confirmed', label: 'Đã xác nhận' },
-  { value: 'shipping', label: 'Đang giao hàng' },
-  { value: 'delivered', label: 'Đã giao thành công' },
+  { value: 'paid', label: 'Đã thanh toán' },
+  { value: 'processing', label: 'Đang xử lý' },
+  { value: 'shipped', label: 'Đang giao hàng' },
+  { value: 'completed', label: 'Hoàn thành' },
+  { value: 'fulfillment_hold', label: 'Tạm giữ (hết kho)' },
   { value: 'cancelled', label: 'Đã hủy đơn' },
+  { value: 'expired', label: 'Đã hết hạn' },
   { value: 'returned', label: 'Đã hoàn trả' },
 ];
+
+const ALLOWED_TRANSITIONS: Record<string, string[]> = {
+  pending: ['confirmed', 'paid', 'cancelled'],
+  pending_payment: ['confirmed', 'paid', 'cancelled', 'expired'],
+  confirmed: ['paid', 'processing', 'cancelled', 'expired'],
+  paid: ['processing', 'shipped', 'completed', 'cancelled', 'returned'],
+  processing: ['shipped', 'completed', 'cancelled', 'returned'],
+  shipped: ['completed', 'returned'],
+  completed: ['returned'],
+  fulfillment_hold: ['cancelled', 'returned'],
+  cancelled: [],
+  expired: [],
+  returned: [],
+};
+
+function isTransitionAllowed(from: string, to: string, paymentMethod?: string): boolean {
+  if (from === to) return true;
+  const targets = ALLOWED_TRANSITIONS[from] || [];
+  if (!targets.includes(to)) return false;
+  if (
+    from === 'pending_payment' &&
+    (to === 'confirmed' || to === 'paid') &&
+    (paymentMethod || '').toUpperCase() === 'VNPAY'
+  ) {
+    return false;
+  }
+  return true;
+}
 
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<OrderData[]>([]);
@@ -143,7 +175,13 @@ export default function AdminOrdersPage() {
       width: '140px',
       render: (item) => (
         <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>
-          {item.paymentMethod === 'VNPAY' ? 'VNPay' : item.paymentMethod === 'STORE' ? 'Tại cửa hàng' : 'COD'}
+          {item.paymentMethod === 'VNPAY'
+            ? 'VNPay'
+            : item.paymentMethod === 'STORE'
+              ? 'Tại cửa hàng'
+              : item.paymentMethod === 'BANK_QR'
+                ? 'Chuyển khoản QR'
+                : 'COD'}
         </span>
       ),
     },
@@ -279,7 +317,13 @@ export default function AdminOrdersPage() {
                         onChange={(e) => setNewStatus(e.target.value)}
                       >
                         {STATUS_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          <option
+                            key={opt.value}
+                            value={opt.value}
+                            disabled={!isTransitionAllowed(selectedOrder.status, opt.value, selectedOrder.paymentMethod)}
+                          >
+                            {opt.label}
+                          </option>
                         ))}
                       </select>
 
@@ -292,6 +336,11 @@ export default function AdminOrdersPage() {
                         {isUpdatingStatus ? 'Lưu...' : 'Cập nhật'}
                       </button>
                     </div>
+                    {selectedOrder.status === 'fulfillment_hold' && (
+                      <div style={{ width: '100%', fontSize: '0.8rem', color: '#fca5a5', marginTop: 4 }}>
+                        Đơn đã thu tiền nhưng hết tồn kho sau khi hết hạn giữ chỗ. Vui lòng xử lý hoàn tiền 2 bước trong trang Thanh toán trước khi đóng đơn sang <strong>cancelled</strong> / <strong>returned</strong>.
+                      </div>
+                    )}
                   </div>
 
                   {/* Customer & Delivery info */}
@@ -406,9 +455,15 @@ export default function AdminOrdersPage() {
                         <span>{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(selectedOrder.shippingFee)}</span>
                       </div>
                     ) : null}
+                    {selectedOrder.discountAmount ? (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: '#10b981' }}>
+                        <span>Giảm giá đơn hàng:</span>
+                        <span>-{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(selectedOrder.discountAmount)}</span>
+                      </div>
+                    ) : null}
                     {selectedOrder.voucherDiscount ? (
                       <div style={{ display: 'flex', justifyContent: 'space-between', color: '#10b981' }}>
-                        <span>Giảm giá Voucher / Khuyến mãi:</span>
+                        <span>Giảm giá Voucher:</span>
                         <span>-{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(selectedOrder.voucherDiscount)}</span>
                       </div>
                     ) : null}

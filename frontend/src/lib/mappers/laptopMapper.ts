@@ -60,17 +60,12 @@ export function toLaptopProduct(api: ApiProduct): LaptopProduct {
   const price = Number(api.price) || 0;
   const maxPrice = api.maxPrice ? Number(api.maxPrice) : null;
 
-  // Real discount calculation: check maxPrice > price or default discount
-  let oldPrice = maxPrice !== null && maxPrice > price ? maxPrice : null;
-  let discountPercent =
+  // Real discount calculation: only show discount when maxPrice is genuinely greater than price
+  const oldPrice = maxPrice !== null && maxPrice > price ? maxPrice : null;
+  const discountPercent =
     oldPrice && oldPrice > price
       ? Math.round(((oldPrice - price) / oldPrice) * 100)
       : null;
-
-  if (!discountPercent && price > 0) {
-    discountPercent = 10;
-    oldPrice = Math.round(price * 1.1);
-  }
 
   // Real specifications extracted from variant attributes
   const firstVariantAttrs = api.variants && api.variants.length > 0 ? api.variants[0].attributes : undefined;

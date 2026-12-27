@@ -40,6 +40,18 @@ export interface CustomerOrderItem {
   reviewId?: number | null;
 }
 
+export interface OrderStatusSummary {
+  orderCode: string;
+  status: string;
+  statusLabel: string;
+  totalAmount: number;
+  paymentMethod: string;
+  paymentStatus: string;
+  receiveType: string;
+  orderDate: string;
+  expiresAt?: string | null;
+}
+
 export interface CustomerOrder {
   orderId: number;
   orderCode: string;
@@ -49,7 +61,9 @@ export interface CustomerOrder {
   totalAmount: number;
   subtotal: number;
   discountAmount: number;
+  voucherDiscount?: number;
   shippingFee: number;
+  receiveType?: string;
   paymentMethod: string;
   paymentStatus: string;
   receiverName: string;
@@ -108,6 +122,11 @@ export const accountService = {
 
   async getOrderDetail(id: number): Promise<CustomerOrder> {
     const res = await apiClient.get<CustomerOrder>(`/account/orders/${id}`);
+    return res.data;
+  },
+
+  async getOrderSummaryByCode(orderCode: string): Promise<OrderStatusSummary> {
+    const res = await apiClient.get<OrderStatusSummary>(`/account/orders/by-code/${encodeURIComponent(orderCode)}`);
     return res.data;
   },
 
