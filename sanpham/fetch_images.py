@@ -13,10 +13,16 @@ API = "https://commons.wikimedia.org/w/api.php"
 HEADERS = {"User-Agent": "product-image-script/1.0 (contact: you@example.com)"}
 OK_LICENSE = re.compile(r"^(CC0|CC BY|CC BY-SA|Public domain|PD)", re.I)
 
+cloud_name = os.environ.get("CLOUDINARY_CLOUD_NAME", "")
+api_key = os.environ.get("CLOUDINARY_API_KEY", "")
+api_secret = os.environ.get("CLOUDINARY_API_SECRET", "")
+if not (cloud_name and api_key and api_secret):
+    raise SystemExit("Missing CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET in environment")
+
 cloudinary.config(
-    cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME", "REDACTED_USE_ENV"),
-    api_key=os.environ.get("CLOUDINARY_API_KEY", "REDACTED_USE_ENV"),
-    api_secret=os.environ.get("CLOUDINARY_API_SECRET", "REDACTED_USE_ENV"),
+    cloud_name=cloud_name,
+    api_key=api_key,
+    api_secret=api_secret,
 )
 
 def find_commons(name):

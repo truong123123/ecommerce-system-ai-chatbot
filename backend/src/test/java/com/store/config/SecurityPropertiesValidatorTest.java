@@ -4,6 +4,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+import java.util.Locale;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class SecurityPropertiesValidatorTest {
@@ -38,7 +40,7 @@ class SecurityPropertiesValidatorTest {
     }
 
     @Test
-    @DisplayName("Khởi động THẤT BẠI khi JWT_SECRET dùng secret mặc định đã bị lộ (404E6352...)")
+    @DisplayName("Khởi động THẤT BẠI khi JWT_SECRET trùng hash SHA-256 của secret/placeholder bị chặn (REDACTED_USE_ENV)")
     void shouldFailStartupWhenJwtSecretIsCompromisedDefault() {
         contextRunner
                 .withPropertyValues("jwt.secret=REDACTED_USE_ENV")
@@ -46,7 +48,42 @@ class SecurityPropertiesValidatorTest {
                     assertThat(context).hasFailed();
                     Throwable rootCause = org.springframework.core.NestedExceptionUtils.getMostSpecificCause(context.getStartupFailure());
                     assertThat(rootCause).isInstanceOf(IllegalStateException.class)
-                            .hasMessageContaining("secret mặc định đã bị lộ");
+                            .hasMessageContaining("trùng với secret đã bị lộ hoặc chuỗi giữ chỗ bị chặn");
+                });
+    }
+
+    @Test
+    @DisplayName("Hàm so sánh hash SHA-256 kiểm tra cả chuỗi trim nguyên bản lẫn chữ thường và từ chối secret không nằm trong danh sách chặn")
+    void shouldMatchCompromisedSecretBySha256HashCaseInsensitively() {
+        String suspectedSampleKeyHash = "2b1fa627178e3424e20ffd0e18b7440c322ad538d3c96aef1e3f60d99951c23c";
+        String nonMatchingHash = "0000000000000000000000000000000000000000000000000000000000000000";
+
+        assertThat(SecurityPropertiesValidator.isCompromisedSecret("redacted_use_env")).isTrue();
+        assertThat(SecurityPropertiesValidator.isCompromisedSecret("REDACTED_USE_ENV")).isTrue();
+        assertThat(SecurityPropertiesValidator.isCompromisedSecret("  REDACTED_USE_ENV  ")).isTrue();
+        assertThat(SecurityPropertiesValidator.isCompromisedSecret(null)).isFalse();
+        assertThat(SecurityPropertiesValidator.isCompromisedSecret("   ")).isFalse();
+        assertThat(SecurityPropertiesValidator.isCompromisedSecret("another-strong-random-secret-key-longer-than-32-bytes")).isFalse();
+
+        assertThat(SecurityPropertiesValidator.matchesBlockedHash(suspectedSampleKeyHash, nonMatchingHash)).isTrue();
+        assertThat(SecurityPropertiesValidator.matchesBlockedHash(nonMatchingHash, suspectedSampleKeyHash)).isTrue();
+        assertThat(SecurityPropertiesValidator.matchesBlockedHash(suspectedSampleKeyHash.toUpperCase(Locale.ROOT), nonMatchingHash)).isTrue();
+        assertThat(SecurityPropertiesValidator.matchesBlockedHash(nonMatchingHash, suspectedSampleKeyHash.toUpperCase(Locale.ROOT))).isTrue();
+        assertThat(SecurityPropertiesValidator.matchesBlockedHash(nonMatchingHash, nonMatchingHash)).isFalse();
+        assertThat(SecurityPropertiesValidator.matchesBlockedHash(null, suspectedSampleKeyHash)).isFalse();
+        assertThat(SecurityPropertiesValidator.matchesBlockedHash(suspectedSampleKeyHash, null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("Khởi động THẤT BẠI khi JWT_SECRET bị chặn có kèm khoảng trắng đầu/cuối")
+    void shouldFailStartupWhenCompromisedJwtSecretHasWhitespace() {
+        contextRunner
+                .withPropertyValues("jwt.secret=  REDACTED_USE_ENV  ")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    Throwable rootCause = org.springframework.core.NestedExceptionUtils.getMostSpecificCause(context.getStartupFailure());
+                    assertThat(rootCause).isInstanceOf(IllegalStateException.class)
+                            .hasMessageContaining("trùng với secret đã bị lộ hoặc chuỗi giữ chỗ bị chặn");
                 });
     }
 
