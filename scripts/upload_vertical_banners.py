@@ -3,6 +3,9 @@ import time
 import hashlib
 import urllib.request
 import json
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 cloud_name = os.getenv('CLOUDINARY_CLOUD_NAME', '')
 api_key = os.getenv('CLOUDINARY_API_KEY', '')
@@ -10,7 +13,7 @@ api_secret = os.getenv('CLOUDINARY_API_SECRET', '')
 if not (cloud_name and api_key and api_secret):
     raise SystemExit('Missing CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET in environment')
 
-banner_dir = r'd:\DoAnTotNgiep\frontend\public\images\banners'
+banner_dir = BASE_DIR / 'frontend' / 'public' / 'images' / 'banners'
 target_files = ['poster_iphone_duo.jpg', 'poster_redmi_note17.jpg', 'banner_phone_hand.jpg', 'banner_fashion_model.jpg']
 
 results = {}
@@ -54,7 +57,7 @@ for f in target_files:
     except Exception as e:
         print('ERR', f, e)
 
-output_path = r'd:\DoAnTotNgiep\sanpham\vertical_banners.cloudinary.json'
+output_path = BASE_DIR / 'sanpham' / 'vertical_banners.cloudinary.json'
 with open(output_path, 'w', encoding='utf-8') as out:
     json.dump(results, out, indent=2)
 print("Uploaded vertical banners to Cloudinary successfully! Saved to", output_path)
