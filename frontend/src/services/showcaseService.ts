@@ -16,13 +16,13 @@ export const showcaseService = {
         {
           id: 'cat-banner-1',
           title: 'iPhone Titan Đột Phá',
-          imageUrl: 'https://res.cloudinary.com/REDACTED_USE_ENV/image/upload/v1793865061/banners/vertical/poster_iphone_duo.jpg',
+          imageUrl: 'https://res.cloudinary.com/c7w3ycu9/image/upload/v1793865061/banners/vertical/poster_iphone_duo.jpg',
           targetLink: '/products/iphone-17-pro-256gb',
         },
         {
           id: 'cat-banner-2',
           title: 'Redmi Note Đỉnh Cao',
-          imageUrl: 'https://res.cloudinary.com/REDACTED_USE_ENV/image/upload/v1793865064/banners/vertical/poster_redmi_note17.jpg',
+          imageUrl: 'https://res.cloudinary.com/c7w3ycu9/image/upload/v1793865064/banners/vertical/poster_redmi_note17.jpg',
           targetLink: '/products',
         },
       ];
