@@ -71,18 +71,20 @@ export function toLaptopProduct(api: ApiProduct): LaptopProduct {
   const firstVariantAttrs = api.variants && api.variants.length > 0 ? api.variants[0].attributes : undefined;
   const specs = extractSpecs(firstVariantAttrs);
 
-  // Real ratings: display 5 if positive
+  // Real ratings: return null when absent or non-positive
   const rating =
-    typeof api.rating === 'number' && api.rating > 0 ? Number(api.rating) : 5;
+    typeof api.rating === 'number' && Number.isFinite(api.rating) && api.rating > 0
+      ? Number(api.rating)
+      : null;
   const reviewCount =
-    typeof api.reviewCount === 'number' && api.reviewCount > 0 ? Number(api.reviewCount) : null;
+    typeof api.reviewCount === 'number' && Number.isFinite(api.reviewCount) && api.reviewCount > 0
+      ? Number(api.reviewCount)
+      : null;
 
-  // Promotions calculation matching CellphoneS standards
-  const tmemberAmt = Math.round((price * 0.01) / 1000) * 1000;
-  const studentAmt = Math.round((price * 0.03) / 1000) * 1000;
-  const tmemberText = price > 0 ? `Tmember giảm đến ${new Intl.NumberFormat('vi-VN').format(tmemberAmt)}đ` : null;
-  const studentText = price > 0 ? `T-Student giảm thêm ${new Intl.NumberFormat('vi-VN').format(studentAmt)}đ` : null;
-  const installmentText = 'Trả góp 0% lãi suất';
+  // No fabricated member/student/installment promos until backed by real API fields
+  const tmemberText = null;
+  const studentText = null;
+  const installmentText = null;
 
   return {
     id: String(api.id),

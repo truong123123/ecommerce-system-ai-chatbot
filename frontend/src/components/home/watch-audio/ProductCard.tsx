@@ -88,10 +88,10 @@ export const ProductCard = memo(function ProductCard({
       {/* 5. Card Footer: Delivery badge, real rating (if any), and isolated accessible favorite button */}
       <div className={styles.cardFooter}>
         <span className={styles.deliveryBadge}>⚡ 2 Giờ</span>
-        {product.rating !== null ? (
+        {product.rating != null && product.rating > 0 ? (
           <span className={styles.ratingText}>★ {product.rating}</span>
         ) : (
-          <span />
+          <span aria-hidden="true" />
         )}
 
         <button

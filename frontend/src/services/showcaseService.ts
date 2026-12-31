@@ -97,9 +97,6 @@ export const showcaseService = {
               nameLower.includes('ipad') ||
               nameLower.includes('tab');
 
-            const tmemberAmt = Math.round((minPrice * 0.01) / 1000) * 1000;
-            const studentAmt = Math.round((minPrice * 0.03) / 1000) * 1000;
-
             const tags: string[] = ['5g', 'ai', 'camera'];
             if (nameLower.includes('fold') || nameLower.includes('flip')) {
               tags.push('fold');
@@ -124,6 +121,22 @@ export const showcaseService = {
               tags.push('battery');
             }
 
+            const rawOrigPrice = Number(p.specs?.originalPrice);
+            const maxPrice = Number(p.maxPrice);
+            const oldPrice =
+              Number.isFinite(maxPrice) && maxPrice > minPrice
+                ? maxPrice
+                : Number.isFinite(rawOrigPrice) && rawOrigPrice > minPrice
+                  ? rawOrigPrice
+                  : undefined;
+            const rawDiscountPct = Number(p.specs?.discountPercentage);
+            const discountPercent =
+              oldPrice !== undefined
+                ? Number.isFinite(rawDiscountPct) && rawDiscountPct > 0
+                  ? rawDiscountPct
+                  : Math.round(((oldPrice - minPrice) / oldPrice) * 100)
+                : undefined;
+
             return {
               id: String(p.id),
               name: p.name,
@@ -132,17 +145,17 @@ export const showcaseService = {
               category: isTablet ? ('tablet' as const) : ('phone' as const),
               image: getCloudinaryTransformedUrl(p.primaryImage || (p.images && p.images[0])),
               price: minPrice,
-              oldPrice: Number(p.specs?.originalPrice) || (minPrice > 0 ? Math.round(minPrice * 1.1) : 0),
-              discountPercent: Number(p.specs?.discountPercentage) || 10,
-              hasZeroInstallment: true,
+              oldPrice,
+              discountPercent,
+              hasZeroInstallment: false,
               status: (nameLower.includes('ultra') || nameLower.includes('fold')
                 ? 'special_deal'
                 : 'new_arrival') as any,
-              tmemberDiscount: tmemberAmt > 0 ? `Tmember giảm đến ${new Intl.NumberFormat('vi-VN').format(tmemberAmt)}đ` : undefined,
-              smemberDiscount: tmemberAmt > 0 ? `Tmember giảm đến ${new Intl.NumberFormat('vi-VN').format(tmemberAmt)}đ` : undefined,
-              studentDiscount: studentAmt > 0 ? `T-Student giảm thêm ${new Intl.NumberFormat('vi-VN').format(studentAmt)}đ` : undefined,
-              installmentNote: 'Trả góp 0% lãi suất',
-              rating: 5,
+              tmemberDiscount: undefined,
+              smemberDiscount: undefined,
+              studentDiscount: undefined,
+              installmentNote: undefined,
+              rating: typeof p.rating === 'number' && Number.isFinite(p.rating) && p.rating > 0 ? Number(p.rating) : undefined,
               isFastDelivery: true,
               tags,
             };

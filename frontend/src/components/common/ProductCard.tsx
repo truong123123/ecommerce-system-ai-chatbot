@@ -46,8 +46,8 @@ export const ProductCard = memo(function ProductCard({
   const [imgSrc, setImgSrc] = useState<string>(product.image || PLACEHOLDER_IMG);
 
   const favorited = isFavorite(product.id);
-  const hasDiscount = product.discountPercent !== null && product.discountPercent > 0;
-  const hasOldPrice = product.oldPrice !== null && product.oldPrice > product.price;
+  const hasDiscount = product.discountPercent != null && product.discountPercent > 0;
+  const hasOldPrice = product.oldPrice != null && product.oldPrice > product.price;
   const hasInstallment = Boolean(product.installmentText);
   const hasPromos = Boolean(product.tmemberText || product.studentText);
 
@@ -129,7 +129,7 @@ export const ProductCard = memo(function ProductCard({
         {/* Card Footer: Delivery badge, rating, and spacer for favorite button */}
         <div className={styles.cardFooter}>
           <span className={styles.deliveryBadge}>⚡ 2 Giờ</span>
-          {product.rating !== null && product.rating > 0 ? (
+          {product.rating != null && product.rating > 0 ? (
             <span className={styles.ratingText}>★ {product.rating}</span>
           ) : (
             <span aria-hidden="true" />

@@ -27,16 +27,20 @@ export function toProduct(api: ApiProduct): Product {
 
   const category: 'dong-ho' | 'am-thanh' = isAudio ? 'am-thanh' : 'dong-ho';
 
-  // Real ratings
-  const rating = typeof api.rating === 'number' && api.rating > 0 ? Number(api.rating) : 5;
-  const reviewCount = typeof api.reviewCount === 'number' && api.reviewCount > 0 ? Number(api.reviewCount) : null;
+  // Real ratings: return null when absent or non-positive
+  const rating =
+    typeof api.rating === 'number' && Number.isFinite(api.rating) && api.rating > 0
+      ? Number(api.rating)
+      : null;
+  const reviewCount =
+    typeof api.reviewCount === 'number' && Number.isFinite(api.reviewCount) && api.reviewCount > 0
+      ? Number(api.reviewCount)
+      : null;
 
-  // Promotions calculation matching CellphoneS standards
-  const tmemberAmt = Math.round((price * 0.01) / 1000) * 1000;
-  const studentAmt = Math.round((price * 0.03) / 1000) * 1000;
-  const tmemberDiscountText = price > 0 ? `Tmember giảm đến ${new Intl.NumberFormat('vi-VN').format(tmemberAmt)}đ` : null;
-  const studentDiscountText = price > 0 ? `T-Student giảm thêm ${new Intl.NumberFormat('vi-VN').format(studentAmt)}đ` : null;
-  const installmentText = 'Trả góp 0% lãi suất';
+  // No fabricated member/student/installment promos until backed by real API fields
+  const tmemberDiscountText = null;
+  const studentDiscountText = null;
+  const installmentText = null;
 
   return {
     id: String(api.id),
