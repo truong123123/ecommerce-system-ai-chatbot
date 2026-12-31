@@ -1,5 +1,5 @@
 # Multi-stage Dockerfile for Next.js Frontend (Standalone Output)
-FROM node:18-alpine AS base
+FROM node:22-alpine AS base
 
 # Stage 1: Install dependencies
 FROM base AS deps
@@ -7,7 +7,7 @@ RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
-RUN npm ci --legacy-peer-deps
+RUN npm ci
 
 # Stage 2: Rebuild source code with fail-fast validation
 FROM base AS builder
