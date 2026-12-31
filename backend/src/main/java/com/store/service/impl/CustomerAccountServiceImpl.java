@@ -241,6 +241,57 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
         return mapToOrderDetailDto(order);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public OrderStatusSummaryDto getOrderSummaryByCode(String email, String orderCode) {
+        if (orderCode == null || orderCode.trim().isEmpty()) {
+            throw new IllegalArgumentException("Mã đơn hàng không hợp lệ.");
+        }
+        Customer customer = getCustomerByEmail(email);
+        Order order = orderRepository.findByOrderCodeAndCustomerCustomerId(orderCode.trim(), customer.getCustomerId())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng."));
+
+        return OrderStatusSummaryDto.builder()
+                .orderCode(order.getOrderCode())
+                .status(order.getStatus().name())
+                .statusLabel(resolveStatusLabel(order.getStatus()))
+                .totalAmount(order.getTotalAmount())
+                .paymentMethod(order.getPaymentMethod())
+                .paymentStatus(resolvePaymentStatus(order))
+                .receiveType(order.getReceiveType())
+                .orderDate(order.getOrderDate())
+                .expiresAt(order.getExpiresAt())
+                .build();
+    }
+
+    private String resolveStatusLabel(OrderStatus status) {
+        if (status == null) return "";
+        return switch (status) {
+            case pending -> "Chờ xác nhận";
+            case pending_payment -> "Chờ thanh toán";
+            case paid -> "Đã thanh toán";
+            case confirmed -> "Đã xác nhận";
+            case processing -> "Đang đóng gói";
+            case shipped -> "Đang giao hàng";
+            case completed -> "Giao thành công";
+            case cancelled -> "Đã hủy";
+            case expired -> "Hết hạn";
+            case fulfillment_hold -> "Tạm giữ (hết kho sau thanh toán)";
+            case returned -> "Đã hoàn trả";
+        };
+    }
+
+    private String resolvePaymentStatus(Order order) {
+        if (order.getStatus() == OrderStatus.paid || order.getStatus() == OrderStatus.completed
+                || order.getStatus() == OrderStatus.processing || order.getStatus() == OrderStatus.shipped) {
+            return "PAID";
+        }
+        if (order.getStatus() == OrderStatus.fulfillment_hold) {
+            return "REFUND_PENDING";
+        }
+        return "UNPAID";
+    }
+
     private AddressDto mapToAddressDto(CustomerAddress a) {
         String full = String.format("%s, %s, %s, %s",
                 a.getStreetAddress(),
@@ -302,19 +353,7 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
             }
         }
 
-        String statusLabel = switch (order.getStatus()) {
-            case pending -> "Chờ xác nhận";
-            case pending_payment -> "Chờ thanh toán";
-            case paid -> "Đã thanh toán";
-            case confirmed -> "Đã xác nhận";
-            case processing -> "Đang đóng gói";
-            case shipped -> "Đang giao hàng";
-            case completed -> "Giao thành công";
-            case cancelled -> "Đã hủy";
-            case expired -> "Hết hạn";
-            case returned -> "Đã hoàn trả";
-            default -> order.getStatus().name();
-        };
+        String statusLabel = resolveStatusLabel(order.getStatus());
 
         String addressStr = "";
         String receiverName = order.getCustomerName() != null ? order.getCustomerName() : "";
@@ -327,7 +366,7 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
                     order.getShippingProvince() != null ? order.getShippingProvince() : "").replaceAll(", ,", ",").trim();
         }
 
-        String paymentStatus = (order.getStatus() == OrderStatus.paid || order.getStatus() == OrderStatus.completed) ? "PAID" : "UNPAID";
+        String paymentStatus = resolvePaymentStatus(order);
 
         return CustomerOrderDetailDto.builder()
                 .orderId(order.getOrderId())
@@ -338,7 +377,9 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
                 .totalAmount(order.getTotalAmount())
                 .subtotal(order.getSubtotal())
                 .discountAmount(order.getDiscountAmount())
+                .voucherDiscount(order.getVoucherDiscount())
                 .shippingFee(order.getShippingFee())
+                .receiveType(order.getReceiveType())
                 .paymentMethod(order.getPaymentMethod() != null ? order.getPaymentMethod() : "STORE")
                 .paymentStatus(paymentStatus)
                 .receiverName(receiverName)

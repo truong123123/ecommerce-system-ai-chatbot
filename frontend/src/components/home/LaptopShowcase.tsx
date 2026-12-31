@@ -97,12 +97,12 @@ async function LaptopShowcaseData({ searchParams }: LaptopShowcaseProps) {
           price: item.price,
           availability: 'https://schema.org/InStock',
         },
-        ...(item.rating !== null
+        ...(item.rating != null && item.rating > 0 && item.reviewCount != null && item.reviewCount > 0
           ? {
               aggregateRating: {
                 '@type': 'AggregateRating',
                 ratingValue: item.rating,
-                reviewCount: item.reviewCount || 1,
+                reviewCount: item.reviewCount,
               },
             }
           : {}),

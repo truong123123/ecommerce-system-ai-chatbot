@@ -3,6 +3,9 @@ import time
 import hashlib
 import urllib.request
 import json
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 cloud_name = os.getenv('CLOUDINARY_CLOUD_NAME', '')
 api_key = os.getenv('CLOUDINARY_API_KEY', '')
@@ -10,7 +13,7 @@ api_secret = os.getenv('CLOUDINARY_API_SECRET', '')
 if not (cloud_name and api_key and api_secret):
     raise SystemExit('Missing CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET in environment')
 
-banner_dir = r'd:\DoAnTotNgiep\sanpham\banner'
+banner_dir = BASE_DIR / 'sanpham' / 'banner'
 files = [f for f in os.listdir(banner_dir) if f.endswith('.webp')]
 
 results = {}
@@ -53,7 +56,7 @@ for f in files:
     except Exception as e:
         print('ERR', f, e)
 
-output_path = r'd:\DoAnTotNgiep\sanpham\banners.cloudinary.json'
+output_path = BASE_DIR / 'sanpham' / 'banners.cloudinary.json'
 with open(output_path, 'w', encoding='utf-8') as out:
     json.dump(results, out, indent=2)
 print("Uploaded all banners to Cloudinary successfully! Saved to", output_path)

@@ -60,34 +60,31 @@ export function toLaptopProduct(api: ApiProduct): LaptopProduct {
   const price = Number(api.price) || 0;
   const maxPrice = api.maxPrice ? Number(api.maxPrice) : null;
 
-  // Real discount calculation: check maxPrice > price or default discount
-  let oldPrice = maxPrice !== null && maxPrice > price ? maxPrice : null;
-  let discountPercent =
+  // Real discount calculation: only show discount when maxPrice is genuinely greater than price
+  const oldPrice = maxPrice !== null && maxPrice > price ? maxPrice : null;
+  const discountPercent =
     oldPrice && oldPrice > price
       ? Math.round(((oldPrice - price) / oldPrice) * 100)
       : null;
-
-  if (!discountPercent && price > 0) {
-    discountPercent = 10;
-    oldPrice = Math.round(price * 1.1);
-  }
 
   // Real specifications extracted from variant attributes
   const firstVariantAttrs = api.variants && api.variants.length > 0 ? api.variants[0].attributes : undefined;
   const specs = extractSpecs(firstVariantAttrs);
 
-  // Real ratings: display 5 if positive
+  // Real ratings: return null when absent or non-positive
   const rating =
-    typeof api.rating === 'number' && api.rating > 0 ? Number(api.rating) : 5;
+    typeof api.rating === 'number' && Number.isFinite(api.rating) && api.rating > 0
+      ? Number(api.rating)
+      : null;
   const reviewCount =
-    typeof api.reviewCount === 'number' && api.reviewCount > 0 ? Number(api.reviewCount) : null;
+    typeof api.reviewCount === 'number' && Number.isFinite(api.reviewCount) && api.reviewCount > 0
+      ? Number(api.reviewCount)
+      : null;
 
-  // Promotions calculation matching CellphoneS standards
-  const tmemberAmt = Math.round((price * 0.01) / 1000) * 1000;
-  const studentAmt = Math.round((price * 0.03) / 1000) * 1000;
-  const tmemberText = price > 0 ? `Tmember giảm đến ${new Intl.NumberFormat('vi-VN').format(tmemberAmt)}đ` : null;
-  const studentText = price > 0 ? `T-Student giảm thêm ${new Intl.NumberFormat('vi-VN').format(studentAmt)}đ` : null;
-  const installmentText = 'Trả góp 0% lãi suất';
+  // No fabricated member/student/installment promos until backed by real API fields
+  const tmemberText = null;
+  const studentText = null;
+  const installmentText = null;
 
   return {
     id: String(api.id),

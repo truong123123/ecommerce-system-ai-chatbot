@@ -45,13 +45,13 @@ The system follows a multi-tier decoupled architecture:
           v                                               v
 +-----------------------------------+   +-----------------------------------+
 |         Business Logic            |   |          Payment Gateways         |
-| Spring Boot Controllers & Services|   |       VNPay & Momo Integrations   |
+| Spring Boot Controllers & Services|   |     VNPay Payment Integration     |
 +-----------------------------------+   +-----------------------------------+
           |                                               |
           v                                               v
 +-----------------------------------+   +-----------------------------------+
 |          Data Storage             |   |            Caching                |
-|     PostgreSQL 15 Database        |   |         Redis Server 7.0          |
+|     PostgreSQL 17 Database        |   |         Redis Server 7.0          |
 +-----------------------------------+   +-----------------------------------+
 ```
 
@@ -104,7 +104,7 @@ ecommerce-system-ai-chatbot/
 │   │   ├── controller/           # REST API Controllers
 │   │   ├── dto/                  # Data Transfer Objects
 │   │   ├── entity/               # JPA ORM Entities
-│   │   ├── payment/              # VNPay & Momo Integration Services
+│   │   ├── payment/              # VNPay Integration Service (MoMo chưa tích hợp)
 │   │   ├── repository/           # Data Access Repositories
 │   │   ├── security/             # JWT Authentication Provider & Filters
 │   │   └── service/              # Core Business Logic Services
@@ -133,7 +133,7 @@ ecommerce-system-ai-chatbot/
 - **AI Chatbox Assistant**: Floating AI Assistant widget capable of processing customer queries regarding product specifications, pricing, and order status.
 - **Route Guard Protection**: Next.js middleware protecting private routes (`/account`, `/checkout`) against unauthenticated access.
 - **Stateless Authentication**: JWT-based session management integrated with Spring Security.
-- **Payment Gateway Ready**: Native service structures for VNPay and Momo digital payment processing.
+- **Payment Gateway**: Integrated **VNPay** Sandbox/Production payment flow (create payment URL, IPN callback with idempotency, 2-step refund workflow). MoMo currently exists only as a `PaymentMethod` enum/UI placeholder and is not integrated.
 - **Database Versioning**: Flyway SQL migration scripts ensuring relational integrity across development and production environments.
 
 ---
@@ -142,7 +142,7 @@ ecommerce-system-ai-chatbot/
 
 Ensure the following tools are installed on your environment before starting:
 
-- **Node.js**: v18.0.0 or higher
+- **Node.js**: v22.12.0 or higher (recommended LTS; required by Vite 8 / Vitest 5)
 - **Java Development Kit (JDK)**: Version 17 or higher
 - **Maven**: Version 3.8 or higher (or use Maven Wrapper)
 - **Docker Desktop**: Version 24.0 or higher (for containerized setup)
@@ -230,6 +230,9 @@ npm run dev
 > Khi backend khởi động, Flyway sẽ tự động thực thi:
 > - `V1__baseline_schema.sql`: Khởi tạo toàn bộ bảng, quan hệ, kiểu ENUM và schema chuẩn.
 > - `V2__hash_legacy_passwords.sql`: Băm bảo mật mật khẩu legacy plaintext sang BCrypt và khóa tài khoản guest.
+> - `V3__chat_messages.sql`: Bảng lưu lịch sử hội thoại chatbot AI (`chat_messages`).
+> - `V4__add_fulfillment_hold_order_status.sql`: Bổ sung trạng thái `fulfillment_hold` cho đơn đã thu tiền nhưng không đủ kho.
+> - `V5__fix_order_totals_refunds_and_reporting_views.sql`: Sửa trigger tính tổng đơn hàng, thêm bảng `payment_refunds` và cập nhật các view báo cáo.
 
 ### 1. Khởi tạo Database mới (`store_dev`)
 Tạo cơ sở dữ liệu trên PostgreSQL server:
@@ -262,7 +265,7 @@ Sau khi Flyway đã tạo xong schema, chạy script nạp dữ liệu danh mụ
 
 ### 4. Kiểm thử tích hợp với Testcontainers
 Các test tích hợp cơ sở dữ liệu (`FlywayAndLegacyPasswordMigrationTest` và `ReviewConcurrencyIntegrationTest`):
-- Sử dụng **Testcontainers** với image `postgres:16-alpine` độc lập và cấu hình `@Testcontainers(disabledWithoutDocker = true)`.
+- Sử dụng **Testcontainers** với image `postgres:17-alpine` độc lập và cấu hình `@Testcontainers(disabledWithoutDocker = true)`.
 - **Khi Docker Desktop / Docker daemon đang chạy**: Testcontainers sẽ tự động khởi tạo container PostgreSQL cô lập, kiểm thử migration Flyway và đồng thời kiểm tra tính tương tranh, sau đó giải phóng container.
 - **Khi Docker daemon không chạy**: Test suite sẽ tự động bỏ qua (skip) các test này mà không làm gián đoạn hoặc thất bại quá trình build (`./mvnw test`).
 
@@ -322,6 +325,16 @@ Dự án cung cấp bộ công cụ script phục vụ kiểm thử và thao tá
 - **Password Hashing**: BCrypt hashing with configurable work factor.
 - **JWT Authentication**: Short-lived access tokens signed via HMAC SHA-256 keys.
 - **CORS Policy**: Configured to restrict origin requests exclusively to approved frontend domains.
+
+### Demo VNPay Sandbox với Docker & `ngrok`
+1. Chạy `docker compose up --build -d` (các biến `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_PAY_URL`, `VNPAY_RETURN_URL` đã được truyền vào container `backend`).
+2. Mở tunnel công khai cho backend: `ngrok http 8080`.
+3. Khai báo **IPN URL** trên VNPay Sandbox: `https://<ngrok-domain>/api/v1/payment/callback/vnpay` (VNPay không gọi trực tiếp được vào `localhost`).
+4. Sau khi thanh toán, VNPay redirect về `VNPAY_RETURN_URL?orderCode=ORD-...&txnRef=VNP_...`; trang `/checkout/success` gọi `GET /api/v1/account/orders/by-code/{orderCode}` và tự polling cho tới khi IPN cập nhật trạng thái đơn.
+
+### Checklist Bảo mật trước khi chia sẻ / nộp đồ án
+- Loại bỏ `.env`, `frontend/.env.local` và thư mục `backup/` khỏi file nén `.rar`/`.zip`.
+- Xoay vòng (rotate) Gemini API key, mật khẩu DB/Redis, `JWT_SECRET`, và **tạo mới `CLOUDINARY_API_SECRET`** (vì lịch sử Git cũ còn lưu secret viết cứng trước khi chuyển sang biến môi trường).
 
 ---
 

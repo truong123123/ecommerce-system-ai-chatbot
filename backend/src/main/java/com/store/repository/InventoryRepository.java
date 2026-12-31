@@ -59,4 +59,13 @@ public interface InventoryRepository extends JpaRepository<Inventory, InventoryI
             @Param("warehouseId") Integer warehouseId,
             @Param("qty") Integer qty
     );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Inventory i SET i.quantity = i.quantity + :qty " +
+           "WHERE i.id.variantId = :variantId AND i.id.warehouseId = :warehouseId")
+    int atomicRestoreStock(
+            @Param("variantId") Long variantId,
+            @Param("warehouseId") Integer warehouseId,
+            @Param("qty") Integer qty
+    );
 }

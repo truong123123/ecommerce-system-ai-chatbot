@@ -134,6 +134,8 @@ class PaymentControllerSecurityTest {
                 .build();
 
         when(vnPayService.verifySignature(anyMap(), eq("valid_signature"))).thenReturn(true);
+        when(paymentTransactionRepository.findOrderIdByProviderTxnRef(txnRef)).thenReturn(Optional.of(1L));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(new Order()));
         when(paymentTransactionRepository.findByProviderTxnRefForUpdate(txnRef)).thenReturn(Optional.of(txn));
 
         mockMvc.perform(get("/payment/callback/vnpay")
@@ -156,6 +158,8 @@ class PaymentControllerSecurityTest {
                 .build();
 
         when(vnPayService.verifySignature(anyMap(), eq("valid_signature"))).thenReturn(true);
+        when(paymentTransactionRepository.findOrderIdByProviderTxnRef(txnRef)).thenReturn(Optional.of(1L));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(new Order()));
         when(paymentTransactionRepository.findByProviderTxnRefForUpdate(txnRef)).thenReturn(Optional.of(txn));
 
         mockMvc.perform(get("/payment/callback/vnpay")
@@ -179,6 +183,8 @@ class PaymentControllerSecurityTest {
                 .build();
 
         when(vnPayService.verifySignature(anyMap(), eq("valid_signature"))).thenReturn(true);
+        when(paymentTransactionRepository.findOrderIdByProviderTxnRef(txnRef)).thenReturn(Optional.of(1L));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(new Order()));
         when(paymentTransactionRepository.findByProviderTxnRefForUpdate(txnRef)).thenReturn(Optional.of(txn));
 
         mockMvc.perform(get("/payment/callback/vnpay")
@@ -208,6 +214,8 @@ class PaymentControllerSecurityTest {
                 .build();
 
         when(vnPayService.verifySignature(anyMap(), eq("valid_signature"))).thenReturn(true);
+        when(paymentTransactionRepository.findOrderIdByProviderTxnRef(txnRef)).thenReturn(Optional.of(1L));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(new Order()));
         when(paymentTransactionRepository.findByProviderTxnRefForUpdate(txnRef))
                 .thenReturn(Optional.of(pendingTxn))
                 .thenReturn(Optional.of(successTxn));
@@ -239,6 +247,35 @@ class PaymentControllerSecurityTest {
                 .andExpect(jsonPath("$.Message").value("Order already confirmed"));
 
         verify(checkoutService, times(1)).handlePaymentSuccess(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Idempotency - IPN gửi lại khi giao dịch đã là REFUND_PENDING trả về RspCode 02")
+    void refundPendingTxn_duplicateIpn_returnsRspCode02() throws Exception {
+        String txnRef = "VNP_ORD-REFUND-001";
+        PaymentTransaction refundTxn = PaymentTransaction.builder()
+                .providerTxnRef(txnRef)
+                .amount(new BigDecimal("100000"))
+                .status(PaymentTransaction.STATUS_REFUND_PENDING)
+                .build();
+
+        when(vnPayService.verifySignature(anyMap(), eq("valid_signature"))).thenReturn(true);
+        when(paymentTransactionRepository.findOrderIdByProviderTxnRef(txnRef)).thenReturn(Optional.of(1L));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(new Order()));
+        when(paymentTransactionRepository.findByProviderTxnRefForUpdate(txnRef)).thenReturn(Optional.of(refundTxn));
+
+        mockMvc.perform(get("/payment/callback/vnpay")
+                        .param("vnp_TxnRef", txnRef)
+                        .param("vnp_Amount", "10000000")
+                        .param("vnp_TmnCode", configuredTmn)
+                        .param("vnp_ResponseCode", "00")
+                        .param("vnp_TransactionNo", "14889902")
+                        .param("vnp_SecureHash", "valid_signature"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.RspCode").value("02"))
+                .andExpect(jsonPath("$.Message").value("Order already confirmed"));
+
+        verify(checkoutService, never()).handlePaymentSuccess(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -393,7 +430,7 @@ class PaymentControllerSecurityTest {
         when(customerRepository.findByEmailIgnoreCase("customer@store.com")).thenReturn(Optional.of(customer));
         when(orderRepository.findByOrderCode("ORD-VALID-VNP-001")).thenReturn(Optional.of(validOrder));
         when(paymentTransactionRepository.findByOrderOrderIdOrderByCreatedAtDesc(104L)).thenReturn(Collections.emptyList());
-        when(vnPayService.createPaymentUrl(anyString(), eq(25000000L), anyString()))
+        when(vnPayService.createPaymentUrl(eq("ORD-VALID-VNP-001"), anyString(), eq(25000000L), anyString()))
                 .thenReturn("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_Amount=2500000000");
 
         // Client cố ý giả mạo body amount = 1000 VND
@@ -406,9 +443,9 @@ class PaymentControllerSecurityTest {
                 .andExpect(jsonPath("$.amount").value(25000000))
                 .andExpect(jsonPath("$.paymentUrl").value("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_Amount=2500000000"));
 
-        // Xác nhận amount dùng để sinh paymentUrl bằng đúng DB totalAmount (25,000,000)
-        verify(vnPayService, times(1)).createPaymentUrl(anyString(), eq(25000000L), anyString());
-        verify(vnPayService, never()).createPaymentUrl(anyString(), eq(1000L), anyString());
+        // Xác nhận amount dùng để sinh paymentUrl bằng đúng DB totalAmount (25,000,000) và truyền đúng orderCode
+        verify(vnPayService, times(1)).createPaymentUrl(eq("ORD-VALID-VNP-001"), anyString(), eq(25000000L), anyString());
+        verify(vnPayService, never()).createPaymentUrl(anyString(), anyString(), eq(1000L), anyString());
     }
 
     @Test

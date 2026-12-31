@@ -14,10 +14,10 @@ import {
 import { showcaseService } from '../../../services/showcaseService';
 
 const CLOUDINARY_VERTICAL_PRESETS = [
-  { name: 'iPhone Titan Duo', path: 'https://res.cloudinary.com/REDACTED_USE_ENV/image/upload/v1793865061/banners/vertical/poster_iphone_duo.jpg' },
-  { name: 'Redmi Note 17', path: 'https://res.cloudinary.com/REDACTED_USE_ENV/image/upload/v1793865064/banners/vertical/poster_redmi_note17.jpg' },
-  { name: 'Phone Hand', path: 'https://res.cloudinary.com/REDACTED_USE_ENV/image/upload/v1793865068/banners/vertical/banner_phone_hand.jpg' },
-  { name: 'Fashion Model', path: 'https://res.cloudinary.com/REDACTED_USE_ENV/image/upload/v1793865073/banners/vertical/banner_fashion_model.jpg' },
+  { name: 'iPhone Titan Duo', path: 'https://res.cloudinary.com/c7w3ycu9/image/upload/v1793865061/banners/vertical/poster_iphone_duo.jpg' },
+  { name: 'Redmi Note 17', path: 'https://res.cloudinary.com/c7w3ycu9/image/upload/v1793865064/banners/vertical/poster_redmi_note17.jpg' },
+  { name: 'Phone Hand', path: 'https://res.cloudinary.com/c7w3ycu9/image/upload/v1793865068/banners/vertical/banner_phone_hand.jpg' },
+  { name: 'Fashion Model', path: 'https://res.cloudinary.com/c7w3ycu9/image/upload/v1793865073/banners/vertical/banner_fashion_model.jpg' },
 ];
 
 const STATUS_OPTIONS: { value: ProductStatusType; label: string }[] = [

@@ -13,7 +13,7 @@ export interface VariantItem {
   variantId: number;
   sku: string;
   attributes: any;
-  costPrice: number;
+  costPrice?: number;
   salePrice: number;
   isActive: boolean;
 }

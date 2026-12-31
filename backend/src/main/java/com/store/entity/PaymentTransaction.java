@@ -19,6 +19,8 @@ public class PaymentTransaction {
     public static final String STATUS_SUCCESS = "SUCCESS";
     public static final String STATUS_FAILED = "FAILED";
     public static final String STATUS_REFUND_PENDING = "REFUND_PENDING";
+    public static final String STATUS_REFUND_PROCESSING = "REFUND_PROCESSING";
+    public static final String STATUS_REFUNDED = "REFUNDED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

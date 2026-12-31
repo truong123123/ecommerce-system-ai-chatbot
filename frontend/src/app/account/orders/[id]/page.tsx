@@ -111,7 +111,13 @@ export default function OrderDetailPage() {
         <div>
           <div style={{ fontSize: '13px', color: '#6b7280' }}>Phương thức thanh toán</div>
           <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--color-text-title)', marginTop: '2px' }}>
-            {order.paymentMethod === 'VNPAY' ? 'Thanh toán trực tuyến VNPay' : 'Thanh toán khi nhận hàng (COD)'}
+            {order.paymentMethod === 'VNPAY'
+              ? 'Thanh toán trực tuyến VNPay'
+              : order.paymentMethod === 'BANK_QR'
+                ? 'Chuyển khoản ngân hàng (VietQR)'
+                : order.paymentMethod === 'STORE'
+                  ? 'Thanh toán tại cửa hàng'
+                  : 'Thanh toán khi nhận hàng (COD)'}
           </div>
         </div>
         {canCancel && (
@@ -150,8 +156,14 @@ export default function OrderDetailPage() {
           </div>
           {order.discountAmount > 0 && (
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '6px', color: '#16a34a' }}>
-              <span>Giảm giá coupon:</span>
+              <span>Giảm giá đơn hàng:</span>
               <span style={{ fontWeight: 600 }}>-{formatPrice(order.discountAmount)}</span>
+            </div>
+          )}
+          {(order.voucherDiscount || 0) > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '6px', color: '#16a34a' }}>
+              <span>Giảm giá voucher:</span>
+              <span style={{ fontWeight: 600 }}>-{formatPrice(order.voucherDiscount || 0)}</span>
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '6px' }}>

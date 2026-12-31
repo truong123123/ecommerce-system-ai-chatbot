@@ -1,5 +1,6 @@
 package com.store.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcType;
@@ -44,6 +45,7 @@ public class Staff {
     @Column(name = "phone", length = 20)
     private String phone;
 
+    @JsonIgnore
     @Column(name = "password_hash", length = 255)
     private String passwordHash;
 

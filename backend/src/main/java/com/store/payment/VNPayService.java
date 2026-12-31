@@ -31,7 +31,7 @@ public class VNPayService {
         return vnpTmnCode != null ? vnpTmnCode.trim() : "";
     }
 
-    public String createPaymentUrl(String providerTxnRef, long amountVND, String ipAddress) {
+    public String createPaymentUrl(String orderCode, String providerTxnRef, long amountVND, String ipAddress) {
         Map<String, String> vnpParams = new HashMap<>();
         vnpParams.put("vnp_Version", "2.1.0");
         vnpParams.put("vnp_Command", "pay");
@@ -39,10 +39,13 @@ public class VNPayService {
         vnpParams.put("vnp_Amount", String.valueOf(amountVND * 100));
         vnpParams.put("vnp_CurrCode", "VND");
         vnpParams.put("vnp_TxnRef", providerTxnRef);
-        vnpParams.put("vnp_OrderInfo", "Thanh toan don hang " + providerTxnRef);
+        vnpParams.put("vnp_OrderInfo", "Thanh toan don hang " + orderCode);
         vnpParams.put("vnp_OrderType", "other");
         vnpParams.put("vnp_Locale", "vn");
-        vnpParams.put("vnp_ReturnUrl", vnpReturnUrl + "?orderCode=" + providerTxnRef + "&txnRef=" + providerTxnRef);
+        String safeOrderCode = URLEncoder.encode(orderCode != null ? orderCode : "", StandardCharsets.UTF_8);
+        String safeTxnRef = URLEncoder.encode(providerTxnRef != null ? providerTxnRef : "", StandardCharsets.UTF_8);
+        String separator = vnpReturnUrl != null && vnpReturnUrl.contains("?") ? "&" : "?";
+        vnpParams.put("vnp_ReturnUrl", vnpReturnUrl + separator + "orderCode=" + safeOrderCode + "&txnRef=" + safeTxnRef);
         vnpParams.put("vnp_IpAddr", ipAddress != null && !ipAddress.isBlank() ? ipAddress : "127.0.0.1");
 
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));

@@ -1360,7 +1360,7 @@ export const Navbar: React.FC = () => {
                         className={styles.searchTrendingImg}
                         loading="lazy"
                         onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = 'https://res.cloudinary.com/REDACTED_USE_ENV/image/upload/w_100,h_100,c_pad,b_white,q_auto,f_auto/v1793711824/products/iphone-17-pro-256-gb.webp';
+                          (e.currentTarget as HTMLImageElement).src = 'https://res.cloudinary.com/c7w3ycu9/image/upload/w_100,h_100,c_pad,b_white,q_auto,f_auto/v1793711824/products/iphone-17-pro-256-gb.webp';
                         }}
                       />
                       <span className={styles.searchTrendingName}>{item.name}</span>

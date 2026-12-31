@@ -17,4 +17,5 @@ public interface CustomerAccountService {
 
     List<CustomerOrderDetailDto> getOrders(String email, String status);
     CustomerOrderDetailDto getOrderDetail(String email, Long orderId);
+    OrderStatusSummaryDto getOrderSummaryByCode(String email, String orderCode);
 }

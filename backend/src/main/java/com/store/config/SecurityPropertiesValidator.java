@@ -8,13 +8,29 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Set;
 
 @Component
 @Slf4j
 public class SecurityPropertiesValidator {
 
-    public static final String COMPROMISED_DEFAULT_SECRET = "REDACTED_USE_ENV";
+    /**
+     * SHA-256 hashes (hex of exact trimmed UTF-8 or lowercase UTF-8) of compromised or placeholder JWT secrets.
+     * Raw secret values must never be hardcoded in source code.
+     * Add the SHA-256 digest of any previously leaked JWT secret here:
+     *   printf '%s' '<old_secret>' | sha256sum
+     */
+    private static final Set<String> COMPROMISED_SECRET_SHA256_HASHES = Set.of(
+            // SHA-256 of lowercase placeholder "redacted_use_env"
+            "cbbfa58dd3ade87bc319d3336b5dd230db80236e049392e09dc815d6e6b75628",
+            // SHA-256 of suspected previously leaked Spring Boot sample key
+            "2b1fa627178e3424e20ffd0e18b7440c322ad538d3c96aef1e3f60d99951c23c"
+    );
 
     @Value("${jwt.secret:}")
     private String jwtSecret;
@@ -47,11 +63,11 @@ public class SecurityPropertiesValidator {
         }
 
         String trimmed = jwtSecret.trim();
-        if (COMPROMISED_DEFAULT_SECRET.equalsIgnoreCase(trimmed)) {
-            throw new IllegalStateException("CẤU HÌNH BẢO MẬT KHÔNG HỢP LỆ: JWT_SECRET đang dùng secret mặc định đã bị lộ (" + COMPROMISED_DEFAULT_SECRET + "). Bắt buộc phải thay thế bằng secret mới ngẫu nhiên an toàn.");
+        if (isCompromisedSecret(trimmed)) {
+            throw new IllegalStateException("CẤU HÌNH BẢO MẬT KHÔNG HỢP LỆ: JWT_SECRET trùng với secret đã bị lộ hoặc chuỗi giữ chỗ bị chặn. Bắt buộc phải thay thế bằng secret mới ngẫu nhiên an toàn.");
         }
 
-        String lower = trimmed.toLowerCase();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
         if (lower.contains("change_me") || lower.contains("changeme")) {
             throw new IllegalStateException("CẤU HÌNH BẢO MẬT KHÔNG HỢP LỆ: JWT_SECRET chứa chuỗi giữ chỗ mẫu không an toàn ('CHANGE_ME' hoặc 'changeme').");
         }
@@ -62,6 +78,45 @@ public class SecurityPropertiesValidator {
         }
 
         log.info("Xác thực cấu hình bảo mật thành công: JWT_SECRET hợp lệ ({} bytes).", secretBytes.length);
+    }
+
+    static boolean isCompromisedSecret(String candidate) {
+        if (candidate == null) {
+            return false;
+        }
+        String trimmed = candidate.trim();
+        if (trimmed.isEmpty()) {
+            return false;
+        }
+        String exactHash = sha256Hex(trimmed);
+        String lowerHash = sha256Hex(trimmed.toLowerCase(Locale.ROOT));
+        return matchesBlockedHash(exactHash, lowerHash);
+    }
+
+    static boolean matchesBlockedHash(String exactHash, String lowerHash) {
+        if (exactHash == null || lowerHash == null) {
+            return false;
+        }
+        byte[] exactBytes = exactHash.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+        byte[] lowerBytes = lowerHash.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+        boolean matched = false;
+        for (String blockedHash : COMPROMISED_SECRET_SHA256_HASHES) {
+            byte[] blockedBytes = blockedHash.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+            boolean exactMatch = MessageDigest.isEqual(exactBytes, blockedBytes);
+            boolean lowerMatch = MessageDigest.isEqual(lowerBytes, blockedBytes);
+            matched |= exactMatch | lowerMatch;
+        }
+        return matched;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Thuật toán SHA-256 không khả dụng trên JVM hiện tại.", e);
+        }
     }
 
     private void validateVNPayProperties() {
@@ -102,14 +157,14 @@ public class SecurityPropertiesValidator {
 
             if (vnpayTmnCode == null || vnpayTmnCode.trim().isEmpty()
                     || "DEMOCODE".equalsIgnoreCase(vnpayTmnCode.trim())
-                    || vnpayTmnCode.toLowerCase().contains("change_me")
-                    || vnpayTmnCode.toLowerCase().contains("changeme")) {
+                    || vnpayTmnCode.toLowerCase(Locale.ROOT).contains("change_me")
+                    || vnpayTmnCode.toLowerCase(Locale.ROOT).contains("changeme")) {
                 throw new IllegalStateException("CẤU HÌNH SẢN XUẤT KHÔNG HỢP LỆ: Trên profile prod, vnpay.tmnCode không được để trống hoặc dùng giá trị demo.");
             }
             if (vnpayHashSecret == null || vnpayHashSecret.trim().isEmpty()
                     || "DEMOHASHSECRET".equalsIgnoreCase(vnpayHashSecret.trim())
-                    || vnpayHashSecret.toLowerCase().contains("change_me")
-                    || vnpayHashSecret.toLowerCase().contains("changeme")) {
+                    || vnpayHashSecret.toLowerCase(Locale.ROOT).contains("change_me")
+                    || vnpayHashSecret.toLowerCase(Locale.ROOT).contains("changeme")) {
                 throw new IllegalStateException("CẤU HÌNH SẢN XUẤT KHÔNG HỢP LỆ: Trên profile prod, vnpay.hashSecret không được để trống hoặc dùng giá trị demo.");
             }
         }

@@ -45,9 +45,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       p.maxPrice && p.maxPrice > p.price
         ? Math.round(((p.maxPrice - p.price) / p.maxPrice) * 100)
         : null,
-    rating: 4.8,
-    reviewCount: 24,
-    installmentText: 'Trả góp 0%',
+    rating: null,
+    reviewCount: null,
+    installmentText: null,
   }));
 
   return (

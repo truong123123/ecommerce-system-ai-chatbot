@@ -20,7 +20,9 @@ public class CustomerOrderDetailDto {
     private BigDecimal totalAmount;
     private BigDecimal subtotal;
     private BigDecimal discountAmount;
+    private BigDecimal voucherDiscount;
     private BigDecimal shippingFee;
+    private String receiveType;
     private String paymentMethod;
     private String paymentStatus;
 

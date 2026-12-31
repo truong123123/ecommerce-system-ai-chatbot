@@ -111,7 +111,7 @@ public class PaymentController {
         }
 
         String clientIp = clientIpUtil.extractClientIp(request);
-        String paymentUrl = vnPayService.createPaymentUrl(txnRef, serverSideAmount, clientIp);
+        String paymentUrl = vnPayService.createPaymentUrl(order.getOrderCode(), txnRef, serverSideAmount, clientIp);
 
         Map<String, Object> response = new HashMap<>();
         response.put("success", true);
@@ -149,6 +149,14 @@ public class PaymentController {
             return ResponseEntity.ok(Map.of("RspCode", "01", "Message", "Order not found"));
         }
 
+        // Global Lock Ordering: đọc orderId không khóa -> L2 (Order) -> L3 (PaymentTransaction)
+        Long orderId = paymentTransactionRepository.findOrderIdByProviderTxnRef(txnRef.trim()).orElse(null);
+        if (orderId == null) {
+            log.warn("Không tìm thấy giao dịch với txnRef = {}", txnRef);
+            return ResponseEntity.ok(Map.of("RspCode", "01", "Message", "Order not found"));
+        }
+        orderRepository.findByIdForUpdate(orderId);
+
         // Khóa bi quan dòng PaymentTransaction (PESSIMISTIC_WRITE) để ngăn race-condition IPN
         PaymentTransaction txn = paymentTransactionRepository.findByProviderTxnRefForUpdate(txnRef.trim()).orElse(null);
         if (txn == null) {
@@ -179,9 +187,12 @@ public class PaymentController {
             return ResponseEntity.ok(Map.of("RspCode", "04", "Message", "Invalid Amount"));
         }
 
-        // Idempotency: Kiểm tra nếu giao dịch đã được xử lý (SUCCESS hoặc FAILED)
+        // Idempotency: Kiểm tra nếu giao dịch đã được xử lý (SUCCESS, FAILED, REFUND_PENDING, REFUND_PROCESSING, REFUNDED)
         if (PaymentTransaction.STATUS_SUCCESS.equalsIgnoreCase(txn.getStatus())
-                || PaymentTransaction.STATUS_FAILED.equalsIgnoreCase(txn.getStatus())) {
+                || PaymentTransaction.STATUS_FAILED.equalsIgnoreCase(txn.getStatus())
+                || PaymentTransaction.STATUS_REFUND_PENDING.equalsIgnoreCase(txn.getStatus())
+                || PaymentTransaction.STATUS_REFUND_PROCESSING.equalsIgnoreCase(txn.getStatus())
+                || PaymentTransaction.STATUS_REFUNDED.equalsIgnoreCase(txn.getStatus())) {
             log.info("Giao dịch VNPay IPN #{} đã xử lý trước đó với trạng thái: {}. Trả về RspCode 02 (Idempotent).", txnRef, txn.getStatus());
             return ResponseEntity.ok(Map.of("RspCode", "02", "Message", "Order already confirmed"));
         }

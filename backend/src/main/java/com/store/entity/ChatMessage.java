@@ -1,5 +1,6 @@
 package com.store.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -46,6 +47,7 @@ public class ChatMessage {
     @Builder.Default
     private Boolean fallback = false;
 
+    @JsonIgnore
     @Column(name = "ip_hash", length = 64)
     private String ipHash;
 
