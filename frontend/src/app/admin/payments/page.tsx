@@ -474,7 +474,6 @@ export default function AdminPaymentsPage() {
                         <select className={styles.filterSelect} value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)}>
                           <option value="BANK_TRANSFER">Chuyển khoản ngân hàng (đối soát UNC)</option>
                           <option value="CASH_STORE">Hoàn tiền mặt tại cửa hàng</option>
-                          <option value="VNPAY_REFUND_API">VNPay Refund API (yêu cầu gateway_verified)</option>
                         </select>
                         <input
                           className={styles.formInput}

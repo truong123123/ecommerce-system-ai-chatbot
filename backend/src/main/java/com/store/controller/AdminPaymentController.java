@@ -87,6 +87,7 @@ public class AdminPaymentController {
     /**
      * Bước 1 hoàn tiền: tạo yêu cầu hoàn tiền (REFUND_PENDING -> REFUND_PROCESSING).
      * Không cho phép đánh dấu trực tiếp REFUNDED ở bước này.
+     * Chỉ hỗ trợ hoàn đủ đúng số tiền giao dịch qua BANK_TRANSFER hoặc CASH_STORE.
      */
     @PostMapping("/{id}/refund-requests")
     @Transactional
@@ -95,12 +96,16 @@ public class AdminPaymentController {
             @RequestBody Map<String, Object> body,
             Authentication auth
     ) {
-        String refundMethod = str(body.get("refundMethod")).toUpperCase();
+        String refundMethod = str(body.get("refundMethod")).toUpperCase(Locale.ROOT);
         String reason = str(body.get("reason"));
-        if (!Set.of(PaymentRefund.METHOD_VNPAY_REFUND_API, PaymentRefund.METHOD_BANK_TRANSFER, PaymentRefund.METHOD_CASH_STORE)
+        if (PaymentRefund.METHOD_VNPAY_REFUND_API.equals(refundMethod)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Phương thức VNPAY_REFUND_API hiện chưa được hỗ trợ. Chỉ chấp nhận BANK_TRANSFER hoặc CASH_STORE."));
+        }
+        if (!Set.of(PaymentRefund.METHOD_BANK_TRANSFER, PaymentRefund.METHOD_CASH_STORE)
                 .contains(refundMethod)) {
             return ResponseEntity.badRequest()
-                    .body(Map.of("message", "refundMethod không hợp lệ (VNPAY_REFUND_API, BANK_TRANSFER, CASH_STORE)."));
+                    .body(Map.of("message", "refundMethod không hợp lệ (chỉ chấp nhận BANK_TRANSFER, CASH_STORE)."));
         }
         if (reason.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("message", "Vui lòng nhập lý do hoàn tiền."));
@@ -121,10 +126,11 @@ public class AdminPaymentController {
         }
 
         BigDecimal requestedAmount = parseAmount(body.get("amount"), txn.getAmount());
-        if (requestedAmount == null || requestedAmount.compareTo(BigDecimal.ZERO) <= 0
-                || requestedAmount.compareTo(txn.getAmount()) > 0) {
+        if (txn.getAmount() == null || requestedAmount == null
+                || requestedAmount.compareTo(BigDecimal.ZERO) <= 0
+                || requestedAmount.compareTo(txn.getAmount()) != 0) {
             return ResponseEntity.badRequest()
-                    .body(Map.of("message", "Số tiền yêu cầu hoàn không hợp lệ."));
+                    .body(Map.of("message", "Số tiền yêu cầu hoàn phải bằng đúng số tiền giao dịch (" + txn.getAmount() + ")."));
         }
 
         Staff actor = resolveStaff(auth);

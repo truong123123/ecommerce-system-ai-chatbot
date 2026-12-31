@@ -26,6 +26,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -239,5 +240,60 @@ class CustomerAccountAndAdminRefundSecurityTest {
         assertThat(refundPendingTxn.getStatus()).isEqualTo(PaymentTransaction.STATUS_REFUNDED);
         assertThat(holdOrder.getStatus()).isEqualTo(OrderStatus.cancelled);
         verify(auditLogRepository).save(any(AuditLog.class));
+    }
+
+    @Test
+    @WithMockUser(username = "support@store.com", roles = {"SUPPORT"})
+    @DisplayName("createRefundRequest từ chối VNPAY_REFUND_API (không phân biệt hoa thường) -> 400")
+    void createRefundRequest_vnpayRefundApi_returns400() throws Exception {
+        mockMvc.perform(post("/admin/payments/55/refund-requests")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refundMethod\":\"VNPAY_REFUND_API\",\"reason\":\"Yêu cầu hoàn qua cổng\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Phương thức VNPAY_REFUND_API hiện chưa được hỗ trợ. Chỉ chấp nhận BANK_TRANSFER hoặc CASH_STORE."));
+
+        mockMvc.perform(post("/admin/payments/55/refund-requests")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refundMethod\":\"vnpay_refund_api\",\"reason\":\"Yêu cầu hoàn qua cổng\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(paymentRefundRepository, never()).saveAndFlush(any(PaymentRefund.class));
+        assertThat(refundPendingTxn.getStatus()).isEqualTo(PaymentTransaction.STATUS_REFUND_PENDING);
+    }
+
+    @Test
+    @WithMockUser(username = "support@store.com", roles = {"SUPPORT"})
+    @DisplayName("createRefundRequest chỉ chấp nhận amount bằng đúng txn.amount -> 400 nếu lệch, 201 nếu khớp")
+    void createRefundRequest_requiresExactTransactionAmount() throws Exception {
+        when(paymentTransactionRepository.findOrderIdById(55L)).thenReturn(Optional.of(77L));
+        when(orderRepository.findByIdForUpdate(77L)).thenReturn(Optional.of(holdOrder));
+        when(paymentTransactionRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(refundPendingTxn));
+        when(staffRepository.findByEmailIgnoreCase("support@store.com")).thenReturn(Optional.of(supportStaff));
+        when(paymentRefundRepository.saveAndFlush(any(PaymentRefund.class))).thenAnswer(inv -> {
+            PaymentRefund r = inv.getArgument(0);
+            r.setId(10L);
+            return r;
+        });
+
+        for (String badAmount : List.of("1000000", "1899999.99", "2000000", "0", "-100", "\"abc\"")) {
+            mockMvc.perform(post("/admin/payments/55/refund-requests")
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"refundMethod\":\"BANK_TRANSFER\",\"reason\":\"Hoàn tiền\",\"amount\":" + badAmount + "}"))
+                    .andExpect(status().isBadRequest());
+        }
+
+        verify(paymentRefundRepository, never()).saveAndFlush(any(PaymentRefund.class));
+        assertThat(refundPendingTxn.getStatus()).isEqualTo(PaymentTransaction.STATUS_REFUND_PENDING);
+
+        mockMvc.perform(post("/admin/payments/55/refund-requests")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refundMethod\":\"CASH_STORE\",\"reason\":\"Hoàn đủ tại quầy\",\"amount\":1900000}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.amount").value(1900000))
+                .andExpect(jsonPath("$.status").value("PROCESSING"));
     }
 }
